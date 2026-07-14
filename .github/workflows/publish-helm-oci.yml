@@ -1,0 +1,68 @@
+name: Publish Helm OCI Charts
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  OCI_NAMESPACE: ghcr.io/${{ github.repository }}/charts
+  CHART_PACKAGE_DIR: dist/helm-charts
+
+jobs:
+  publish:
+    name: Package and Push Helm Charts
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+
+      - name: Lint charts
+        run: |
+          set -euo pipefail
+          for chart in charts/*; do
+            [ -d "$chart" ] || continue
+            helm lint "$chart"
+          done
+
+      - name: Package charts
+        run: |
+          set -euo pipefail
+          mkdir -p "$CHART_PACKAGE_DIR"
+          for chart in charts/*; do
+            [ -d "$chart" ] || continue
+            helm package "$chart" --destination "$CHART_PACKAGE_DIR"
+          done
+          ls -lh "$CHART_PACKAGE_DIR"
+
+      - name: Log in to GHCR
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login "$REGISTRY" \
+            --username "${{ github.actor }}" \
+            --password-stdin
+
+      - name: Push charts to GHCR
+        run: |
+          set -euo pipefail
+          for package in "$CHART_PACKAGE_DIR"/*.tgz; do
+            helm push "$package" "oci://$OCI_NAMESPACE"
+          done
+
+      - name: Print pull references
+        run: |
+          set -euo pipefail
+          for package in "$CHART_PACKAGE_DIR"/*.tgz; do
+            chart_name="$(basename "$package" | sed -E 's/-[0-9]+\.[0-9]+\.[0-9]+.*\.tgz$//')"
+            chart_version="$(helm show chart "$package" | awk -F': ' '/^version:/ { print $2; exit }')"
+            printf 'helm pull oci://%s/%s --version %s\n' "$OCI_NAMESPACE" "$chart_name" "$chart_version"
+          done

@@ -60,6 +60,28 @@ Archives are written to:
 dist/spectro-packs/
 ```
 
+## Publish Helm Charts to GHCR
+
+The repository includes a GitHub Actions workflow at `.github/workflows/publish-helm-oci.yml`.
+
+The workflow:
+
+- Runs on manual dispatch and version tags matching `v*`.
+- Lints every chart under `charts/`.
+- Packages each chart into `dist/helm-charts/`.
+- Logs in to `ghcr.io` with `GITHUB_TOKEN`.
+- Pushes the chart packages as OCI Helm charts to:
+
+```text
+oci://ghcr.io/millerjem/zero-trust-palette-packs/charts
+```
+
+Example pull command after publishing:
+
+```sh
+helm pull oci://ghcr.io/millerjem/zero-trust-palette-packs/charts/zta-network-microsegmentation --version 0.1.0
+```
+
 ## Public-Sector Alignment
 
 These packs are not a complete ZTA program or an authorization package. They are reusable Kubernetes control building blocks that map to public-sector ZTA expectations:
