@@ -1,0 +1,43 @@
+{
+  "addonType": "app services",
+  "annotations": {
+    "source": "local",
+    "contributor": "codex",
+    "purpose": "istio-namespace-injection"
+  },
+  "cloudTypes": [
+    "all"
+  ],
+  "displayName": "Istio Namespace Injection",
+  "layer": "addon",
+  "name": "istio-namespace-injection",
+  "version": "0.1.0",
+  "charts": [
+    "charts/istio-namespace-injection-0.1.0.tgz"
+  ],
+  "constraints": {
+    "dependencies": [
+      {
+        "packName": "kubernetes",
+        "layer": "k8s",
+        "minVersion": "1.24",
+        "maxVersion": "",
+        "type": "optional"
+      },
+      {
+        "packName": "kubernetes-eks",
+        "layer": "k8s",
+        "minVersion": "1.24",
+        "maxVersion": "",
+        "type": "optional"
+      },
+      {
+        "packName": "kubernetes-aks",
+        "layer": "k8s",
+        "minVersion": "1.24",
+        "maxVersion": "",
+        "type": "optional"
+      }
+    ]
+  }
+}

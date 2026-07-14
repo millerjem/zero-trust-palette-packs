@@ -1,0 +1,23 @@
+presets:
+  - name: "audit"
+    displayName: "Audit Workload Hardening"
+    group: "workload-hardening"
+    remove: []
+    add: |
+      policy:
+        validationFailureAction: "Audit"
+      controls:
+        requireResourceRequestsAndLimits: true
+        disallowLatestTag: true
+        requireAlwaysPullImages: false
+  - name: "enforce"
+    displayName: "Enforce Workload Hardening"
+    group: "workload-hardening"
+    remove: []
+    add: |
+      policy:
+        validationFailureAction: "Enforce"
+      controls:
+        requireResourceRequestsAndLimits: true
+        disallowLatestTag: true
+        requireAlwaysPullImages: true

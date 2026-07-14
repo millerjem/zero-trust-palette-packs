@@ -1,0 +1,27 @@
+presets:
+  - name: "default-deny"
+    displayName: "Default Deny"
+    group: "network-posture"
+    remove: []
+    add: |
+      networkPolicy:
+        enabled: true
+        defaultDenyIngress: true
+        defaultDenyEgress: true
+      dnsEgress:
+        enabled: true
+      sameNamespaceTraffic:
+        enabled: false
+  - name: "team-namespace"
+    displayName: "Team Namespace"
+    group: "network-posture"
+    remove: []
+    add: |
+      networkPolicy:
+        enabled: true
+        defaultDenyIngress: true
+        defaultDenyEgress: true
+      dnsEgress:
+        enabled: true
+      sameNamespaceTraffic:
+        enabled: true

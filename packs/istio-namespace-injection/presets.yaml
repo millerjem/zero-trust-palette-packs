@@ -1,0 +1,21 @@
+presets:
+  - name: "injection-enabled"
+    displayName: "Enable Istio Injection"
+    group: "istio-injection"
+    remove: []
+    add: |
+      istio:
+        injection:
+          enabled: true
+          labelKey: "istio-injection"
+          labelValue: "enabled"
+  - name: "injection-disabled"
+    displayName: "Disable Istio Injection"
+    group: "istio-injection"
+    remove: []
+    add: |
+      istio:
+        injection:
+          enabled: false
+          labelKey: "istio-injection"
+          labelValue: "enabled"

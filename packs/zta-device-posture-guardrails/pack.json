@@ -1,0 +1,29 @@
+{
+  "addonType": "security",
+  "annotations": {
+    "source": "public-sector-zero-trust",
+    "contributor": "codex",
+    "ztaPillar": "devices"
+  },
+  "cloudTypes": [
+    "all"
+  ],
+  "displayName": "ZTA Device Posture Guardrails",
+  "layer": "addon",
+  "name": "zta-device-posture-guardrails",
+  "version": "0.1.0",
+  "charts": [
+    "charts/zta-device-posture-guardrails-0.1.0.tgz"
+  ],
+  "constraints": {
+    "dependencies": [
+      {
+        "packName": "kyverno",
+        "layer": "addon",
+        "minVersion": "1.10.0",
+        "maxVersion": "",
+        "type": "required"
+      }
+    ]
+  }
+}

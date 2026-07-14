@@ -1,0 +1,23 @@
+presets:
+  - name: "audit"
+    displayName: "Audit Identity Guardrails"
+    group: "identity-enforcement"
+    remove: []
+    add: |
+      policy:
+        validationFailureAction: "Audit"
+      controls:
+        requireNamedServiceAccount: true
+        requirePodTokenOptIn: true
+        requireIdentityOwnerLabel: false
+  - name: "enforce"
+    displayName: "Enforce Identity Guardrails"
+    group: "identity-enforcement"
+    remove: []
+    add: |
+      policy:
+        validationFailureAction: "Enforce"
+      controls:
+        requireNamedServiceAccount: true
+        requirePodTokenOptIn: true
+        requireIdentityOwnerLabel: true

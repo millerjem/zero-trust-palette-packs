@@ -1,0 +1,18 @@
+{
+  "addonType": "network",
+  "annotations": {
+    "source": "public-sector-zero-trust",
+    "contributor": "codex",
+    "ztaPillar": "networks"
+  },
+  "cloudTypes": [
+    "all"
+  ],
+  "displayName": "ZTA Network Microsegmentation",
+  "layer": "addon",
+  "name": "zta-network-microsegmentation",
+  "version": "0.1.0",
+  "charts": [
+    "charts/zta-network-microsegmentation-0.1.0.tgz"
+  ]
+}

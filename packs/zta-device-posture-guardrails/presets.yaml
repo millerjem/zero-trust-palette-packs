@@ -1,0 +1,25 @@
+presets:
+  - name: "baseline-audit"
+    displayName: "Baseline Audit"
+    group: "device-posture"
+    remove: []
+    add: |
+      policy:
+        validationFailureAction: "Audit"
+        podSecurityLevel: "baseline"
+  - name: "restricted-audit"
+    displayName: "Restricted Audit"
+    group: "device-posture"
+    remove: []
+    add: |
+      policy:
+        validationFailureAction: "Audit"
+        podSecurityLevel: "restricted"
+  - name: "restricted-enforce"
+    displayName: "Restricted Enforce"
+    group: "device-posture"
+    remove: []
+    add: |
+      policy:
+        validationFailureAction: "Enforce"
+        podSecurityLevel: "restricted"

@@ -1,0 +1,23 @@
+presets:
+  - name: "audit"
+    displayName: "Audit Data Guardrails"
+    group: "data-protection"
+    remove: []
+    add: |
+      policy:
+        validationFailureAction: "Audit"
+      controls:
+        requireDataClassification: true
+        requireOwnerLabel: true
+        requireImmutableSecrets: false
+  - name: "strict"
+    displayName: "Strict Data Guardrails"
+    group: "data-protection"
+    remove: []
+    add: |
+      policy:
+        validationFailureAction: "Enforce"
+      controls:
+        requireDataClassification: true
+        requireOwnerLabel: true
+        requireImmutableSecrets: true
