@@ -60,7 +60,7 @@ Archives are written to:
 dist/spectro-packs/
 ```
 
-## Publish Helm Charts to GHCR
+## Publish OCI Artifacts to GHCR
 
 The repository includes a GitHub Actions workflow at `.github/workflows/publish-helm-oci.yml`.
 
@@ -69,6 +69,7 @@ The workflow:
 - Runs on manual dispatch and version tags matching `v*`.
 - Lints every chart under `charts/`.
 - Packages each chart into `dist/helm-charts/`.
+- Builds each Palette pack archive into `dist/spectro-packs/`.
 - Logs in to `ghcr.io` with `GITHUB_TOKEN`.
 - Pushes the chart packages as OCI Helm charts to:
 
@@ -76,11 +77,40 @@ The workflow:
 oci://ghcr.io/millerjem/zero-trust-palette-packs/charts
 ```
 
+- Pushes the Palette pack archives as OCI artifacts to:
+
+```text
+ghcr.io/millerjem/zero-trust-palette-packs/packs
+```
+
+- Optionally updates the static GitHub Pages chart repository at:
+
+```text
+https://millerjem.github.io/zta
+```
+
+The GitHub Pages update requires a repository secret named `PAGES_REPO_TOKEN` with write access to `millerjem/millerjem.github.io`. Without that secret, the workflow still publishes GHCR artifacts and skips the Pages update.
+
 Example pull command after publishing:
 
 ```sh
-helm pull oci://ghcr.io/millerjem/zero-trust-palette-packs/charts/zta-network-microsegmentation --version 0.1.0
+helm pull oci://ghcr.io/millerjem/zero-trust-palette-packs/charts/zta-network-microsegmentation --version 0.1.1
 ```
+
+Example pack archive pull command after publishing:
+
+```sh
+oras pull ghcr.io/millerjem/zero-trust-palette-packs/packs/zta-network-microsegmentation:0.1.1
+```
+
+Example static Helm repository usage:
+
+```sh
+helm repo add zta https://millerjem.github.io/zta
+helm pull zta/zta-network-microsegmentation --version 0.1.1
+```
+
+GHCR packages are linked back to this public repository with OCI source annotations. If GitHub creates a package as private, change the package visibility once in GitHub under the package's settings: **Danger Zone** > **Change visibility** > **Public**. GitHub warns that a public package cannot be made private again.
 
 ## Public-Sector Alignment
 

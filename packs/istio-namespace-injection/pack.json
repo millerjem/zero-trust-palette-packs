@@ -11,12 +11,19 @@
   "displayName": "Istio Namespace Injection",
   "layer": "addon",
   "name": "istio-namespace-injection",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "charts": [
-    "charts/istio-namespace-injection-0.1.0.tgz"
+    "charts/istio-namespace-injection-0.1.1.tgz"
   ],
   "constraints": {
     "dependencies": [
+      {
+        "packName": "kyverno",
+        "layer": "addon",
+        "minVersion": "1.10.0",
+        "maxVersion": "",
+        "type": "required"
+      },
       {
         "packName": "kubernetes",
         "layer": "k8s",

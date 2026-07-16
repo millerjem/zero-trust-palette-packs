@@ -11,9 +11,9 @@
   "displayName": "ZTA Data Protection Guardrails",
   "layer": "addon",
   "name": "zta-data-protection-guardrails",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "charts": [
-    "charts/zta-data-protection-guardrails-0.1.0.tgz"
+    "charts/zta-data-protection-guardrails-0.1.1.tgz"
   ],
   "constraints": {
     "dependencies": [

@@ -1,4 +1,4 @@
-name: Publish Helm OCI Charts
+name: Publish OCI Artifacts
 
 on:
   workflow_dispatch:
@@ -13,11 +13,16 @@ permissions:
 env:
   REGISTRY: ghcr.io
   OCI_NAMESPACE: ghcr.io/${{ github.repository }}/charts
+  PACK_OCI_NAMESPACE: ghcr.io/${{ github.repository }}/packs
   CHART_PACKAGE_DIR: dist/helm-charts
+  PACK_PACKAGE_DIR: dist/spectro-packs
+  PAGES_REPO: millerjem/millerjem.github.io
+  PAGES_BRANCH: master
+  PAGES_ARTIFACT_DIR: zta
 
 jobs:
   publish:
-    name: Package and Push Helm Charts
+    name: Package and Push OCI Artifacts
     runs-on: ubuntu-latest
 
     steps:
@@ -26,6 +31,9 @@ jobs:
 
       - name: Set up Helm
         uses: azure/setup-helm@v4
+
+      - name: Set up ORAS
+        uses: oras-project/setup-oras@v1
 
       - name: Lint charts
         run: |
@@ -45,9 +53,21 @@ jobs:
           done
           ls -lh "$CHART_PACKAGE_DIR"
 
-      - name: Log in to GHCR
+      - name: Build Palette pack archives
+        run: |
+          set -euo pipefail
+          sh scripts/build-spectro-pack.sh --all
+          ls -lh "$PACK_PACKAGE_DIR"
+
+      - name: Log in to GHCR with Helm
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login "$REGISTRY" \
+            --username "${{ github.actor }}" \
+            --password-stdin
+
+      - name: Log in to GHCR with ORAS
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login "$REGISTRY" \
             --username "${{ github.actor }}" \
             --password-stdin
 
@@ -58,6 +78,107 @@ jobs:
             helm push "$package" "oci://$OCI_NAMESPACE"
           done
 
+      - name: Push Palette pack archives to GHCR
+        run: |
+          set -euo pipefail
+          for package in "$PACK_PACKAGE_DIR"/*.tar.gz; do
+            pack_file="$(basename "$package")"
+            pack_ref="${pack_file%.tar.gz}"
+            pack_name="$(printf '%s\n' "$pack_ref" | sed -E 's/-[0-9]+\.[0-9]+\.[0-9]+.*$//')"
+            pack_version="$(printf '%s\n' "$pack_ref" | sed -E 's/^.*-([0-9]+\.[0-9]+\.[0-9]+.*)$/\1/')"
+
+            oras push "$PACK_OCI_NAMESPACE/$pack_name:$pack_version" \
+              --artifact-type application/vnd.spectrocloud.palette.pack.v1.tar+gzip \
+              --annotation "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" \
+              --annotation "org.opencontainers.image.description=Spectro Cloud Palette pack archive for $pack_name" \
+              "$package:application/vnd.spectrocloud.palette.pack.layer.v1.tar+gzip"
+          done
+
+      - name: Publish static artifacts to GitHub Pages repo
+        env:
+          PAGES_REPO_TOKEN: ${{ secrets.PAGES_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${PAGES_REPO_TOKEN:-}" ]; then
+            echo "Skipping GitHub Pages repo update because PAGES_REPO_TOKEN is not configured."
+            exit 0
+          fi
+
+          work_dir="$(mktemp -d)"
+          pages_checkout="$work_dir/pages"
+          git clone --branch "$PAGES_BRANCH" \
+            "https://x-access-token:${PAGES_REPO_TOKEN}@github.com/${PAGES_REPO}.git" \
+            "$pages_checkout"
+
+          rm -rf "$pages_checkout/$PAGES_ARTIFACT_DIR"
+          mkdir -p "$pages_checkout/$PAGES_ARTIFACT_DIR/packs"
+          cp "$CHART_PACKAGE_DIR"/*.tgz "$pages_checkout/$PAGES_ARTIFACT_DIR/"
+          helm repo index "$pages_checkout/$PAGES_ARTIFACT_DIR" \
+            --url "https://millerjem.github.io/$PAGES_ARTIFACT_DIR"
+          cp "$PACK_PACKAGE_DIR"/*.tar.gz "$pages_checkout/$PAGES_ARTIFACT_DIR/packs/"
+
+          python3 - "$pages_checkout/$PAGES_ARTIFACT_DIR/packs/index.yaml" <<'PY'
+          import datetime
+          import glob
+          import hashlib
+          import json
+          import pathlib
+          import sys
+
+          output = pathlib.Path(sys.argv[1])
+          packs_dir = output.parent
+          entries = {}
+
+          for pack_json_path in sorted(glob.glob("packs/*/pack.json")):
+              with open(pack_json_path, "r", encoding="utf-8") as handle:
+                  pack = json.load(handle)
+
+              name = pack["name"]
+              version = pack["version"]
+              archive = packs_dir / f"{name}-{version}.tar.gz"
+              digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+              entries[name] = {
+                  "name": name,
+                  "version": version,
+                  "displayName": pack.get("displayName", name),
+                  "addonType": pack.get("addonType", ""),
+                  "layer": pack.get("layer", ""),
+                  "digest": digest,
+                  "url": f"https://millerjem.github.io/zta/packs/{archive.name}",
+              }
+
+          lines = ["apiVersion: v1", "entries:"]
+          for name, entry in entries.items():
+              lines.extend([
+                  f"  {name}:",
+                  f"  - name: {entry['name']}",
+                  f"    version: {entry['version']}",
+                  f"    displayName: {entry['displayName']}",
+                  f"    addonType: {entry['addonType']}",
+                  f"    layer: {entry['layer']}",
+                  f"    digest: {entry['digest']}",
+                  "    urls:",
+                  f"    - {entry['url']}",
+              ])
+
+          generated = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
+          lines.append(f"generated: \"{generated}\"")
+          output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+
+          git -C "$pages_checkout" config user.name "github-actions[bot]"
+          git -C "$pages_checkout" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$pages_checkout" add "$PAGES_ARTIFACT_DIR"
+
+          if git -C "$pages_checkout" diff --cached --quiet; then
+            echo "No GitHub Pages artifact changes to publish."
+            exit 0
+          fi
+
+          git -C "$pages_checkout" commit -m "Update ZTA artifacts for ${GITHUB_REF_NAME}"
+          git -C "$pages_checkout" push origin "HEAD:$PAGES_BRANCH"
+
       - name: Print pull references
         run: |
           set -euo pipefail
@@ -65,4 +186,11 @@ jobs:
             chart_name="$(basename "$package" | sed -E 's/-[0-9]+\.[0-9]+\.[0-9]+.*\.tgz$//')"
             chart_version="$(helm show chart "$package" | awk -F': ' '/^version:/ { print $2; exit }')"
             printf 'helm pull oci://%s/%s --version %s\n' "$OCI_NAMESPACE" "$chart_name" "$chart_version"
+          done
+          for package in "$PACK_PACKAGE_DIR"/*.tar.gz; do
+            pack_file="$(basename "$package")"
+            pack_ref="${pack_file%.tar.gz}"
+            pack_name="$(printf '%s\n' "$pack_ref" | sed -E 's/-[0-9]+\.[0-9]+\.[0-9]+.*$//')"
+            pack_version="$(printf '%s\n' "$pack_ref" | sed -E 's/^.*-([0-9]+\.[0-9]+\.[0-9]+.*)$/\1/')"
+            printf 'oras pull %s/%s:%s\n' "$PACK_OCI_NAMESPACE" "$pack_name" "$pack_version"
           done

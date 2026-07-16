@@ -11,9 +11,9 @@
   "displayName": "ZTA Workload Hardening",
   "layer": "addon",
   "name": "zta-workload-hardening",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "charts": [
-    "charts/zta-workload-hardening-0.1.0.tgz"
+    "charts/zta-workload-hardening-0.1.1.tgz"
   ],
   "constraints": {
     "dependencies": [

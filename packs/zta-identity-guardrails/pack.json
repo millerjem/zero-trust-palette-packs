@@ -11,9 +11,9 @@
   "displayName": "ZTA Identity Guardrails",
   "layer": "addon",
   "name": "zta-identity-guardrails",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "charts": [
-    "charts/zta-identity-guardrails-0.1.0.tgz"
+    "charts/zta-identity-guardrails-0.1.1.tgz"
   ],
   "constraints": {
     "dependencies": [
