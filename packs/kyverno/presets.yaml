@@ -1,0 +1,34 @@
+presets:
+  - name: "standard"
+    displayName: "Standard Kyverno"
+    group: "availability"
+    remove: []
+    add: |
+      kyverno:
+        admissionController:
+          replicas: 1
+        backgroundController:
+          replicas: 1
+        cleanupController:
+          replicas: 1
+        reportsController:
+          replicas: 1
+        reportsServer:
+          enabled: false
+        openreports:
+          enabled: false
+          installCrds: false
+  - name: "high-availability"
+    displayName: "High Availability Kyverno"
+    group: "availability"
+    remove: []
+    add: |
+      kyverno:
+        admissionController:
+          replicas: 3
+        backgroundController:
+          replicas: 2
+        cleanupController:
+          replicas: 2
+        reportsController:
+          replicas: 2

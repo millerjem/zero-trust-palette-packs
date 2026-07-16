@@ -1,0 +1,13 @@
+apiVersion: v2
+name: kyverno
+description: Wrapper chart for installing Kyverno as a Palette pack dependency.
+type: application
+version: 1.18.2
+appVersion: "v1.18.2"
+kubeVersion: ">=1.25.0-0"
+annotations:
+  org.opencontainers.image.source: https://github.com/millerjem/zero-trust-palette-packs
+dependencies:
+  - name: kyverno
+    version: 3.8.2
+    repository: https://kyverno.github.io/kyverno/

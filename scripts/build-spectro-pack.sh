@@ -57,6 +57,7 @@ build_pack() {
 
   version=$(pack_version "$pack_source_dir")
   pack_dir="$WORK_DIR/$pack_name-$version"
+  chart_build_dir="$WORK_DIR/chart-src/$pack_name"
 
   mkdir -p "$pack_dir/charts" "$DIST_DIR"
 
@@ -67,7 +68,13 @@ build_pack() {
   copy_optional_file "$pack_source_dir/schema.yaml" "$pack_dir/schema.yaml"
   copy_optional_file "$pack_source_dir/logo.png" "$pack_dir/logo.png"
 
-  helm package "$chart_dir" --destination "$pack_dir/charts" >/dev/null
+  mkdir -p "$(dirname "$chart_build_dir")"
+  cp -R "$chart_dir" "$chart_build_dir"
+  if awk '/^dependencies:/ { found = 1 } END { exit found ? 0 : 1 }' "$chart_build_dir/Chart.yaml"; then
+    helm dependency build "$chart_build_dir" >/dev/null
+  fi
+
+  helm package "$chart_build_dir" --destination "$pack_dir/charts" >/dev/null
 
   (
     cd "$WORK_DIR"

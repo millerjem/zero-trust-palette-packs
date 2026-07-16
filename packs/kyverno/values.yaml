@@ -1,0 +1,23 @@
+namespace:
+  create: true
+  name: kyverno
+  labels: {}
+  annotations: {}
+
+kyverno:
+  namespaceOverride: kyverno
+  crds:
+    install: true
+  admissionController:
+    replicas: 1
+  backgroundController:
+    replicas: 1
+  cleanupController:
+    replicas: 1
+  reportsController:
+    replicas: 1
+  reportsServer:
+    enabled: false
+  openreports:
+    enabled: false
+    installCrds: false

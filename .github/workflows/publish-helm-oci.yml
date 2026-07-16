@@ -38,6 +38,16 @@ jobs:
       - name: Set up ORAS
         uses: oras-project/setup-oras@v1
 
+      - name: Build chart dependencies
+        run: |
+          set -euo pipefail
+          for chart in charts/*; do
+            [ -d "$chart" ] || continue
+            if grep -q '^dependencies:' "$chart/Chart.yaml"; then
+              helm dependency build "$chart"
+            fi
+          done
+
       - name: Lint charts
         run: |
           set -euo pipefail

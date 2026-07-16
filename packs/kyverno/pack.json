@@ -1,0 +1,46 @@
+{
+  "addonType": "security",
+  "annotations": {
+    "source": "kyverno",
+    "contributor": "codex",
+    "purpose": "policy-engine",
+    "upstreamChart": "kyverno/kyverno",
+    "upstreamChartVersion": "3.8.2",
+    "upstreamAppVersion": "v1.18.2"
+  },
+  "cloudTypes": [
+    "all"
+  ],
+  "displayName": "Kyverno",
+  "layer": "addon",
+  "name": "kyverno",
+  "version": "1.18.2",
+  "charts": [
+    "charts/kyverno-1.18.2.tgz"
+  ],
+  "constraints": {
+    "dependencies": [
+      {
+        "packName": "kubernetes",
+        "layer": "k8s",
+        "minVersion": "1.25",
+        "maxVersion": "",
+        "type": "optional"
+      },
+      {
+        "packName": "kubernetes-eks",
+        "layer": "k8s",
+        "minVersion": "1.25",
+        "maxVersion": "",
+        "type": "optional"
+      },
+      {
+        "packName": "kubernetes-aks",
+        "layer": "k8s",
+        "minVersion": "1.25",
+        "maxVersion": "",
+        "type": "optional"
+      }
+    ]
+  }
+}
