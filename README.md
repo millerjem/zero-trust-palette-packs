@@ -83,6 +83,14 @@ oci://ghcr.io/millerjem/zero-trust-palette-packs/charts
 ghcr.io/millerjem/zero-trust-palette-packs/packs
 ```
 
+- Pushes the Palette pack archives to the VerteX-compatible ECR OCI pack path:
+
+```text
+103448924380.dkr.ecr.us-gov-east-1.amazonaws.com/zero-trust-palette-packs/spectro-packs/archive
+```
+
+The ECR publish step requires GitHub Actions secrets named `ECR_AWS_ACCESS_KEY_ID` and `ECR_AWS_SECRET_ACCESS_KEY`. If those secrets are not configured, the workflow still publishes GHCR artifacts and skips the ECR update.
+
 - Optionally updates the static GitHub Pages chart repository at:
 
 ```text
@@ -101,6 +109,19 @@ Example pack archive pull command after publishing:
 
 ```sh
 oras pull ghcr.io/millerjem/zero-trust-palette-packs/packs/zta-network-microsegmentation:0.1.1
+```
+
+Example ECR pack archive pull command:
+
+```sh
+oras pull 103448924380.dkr.ecr.us-gov-east-1.amazonaws.com/zero-trust-palette-packs/spectro-packs/archive/zta-network-microsegmentation:0.1.1
+```
+
+For Palette VerteX, add the ECR registry as an OCI pack registry:
+
+```text
+Endpoint: 103448924380.dkr.ecr.us-gov-east-1.amazonaws.com
+Base Content Path: zero-trust-palette-packs
 ```
 
 Example static Helm repository usage:

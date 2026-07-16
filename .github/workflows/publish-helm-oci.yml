@@ -16,6 +16,9 @@ env:
   PACK_OCI_NAMESPACE: ghcr.io/${{ github.repository }}/packs
   CHART_PACKAGE_DIR: dist/helm-charts
   PACK_PACKAGE_DIR: dist/spectro-packs
+  ECR_AWS_REGION: us-gov-east-1
+  ECR_REGISTRY: 103448924380.dkr.ecr.us-gov-east-1.amazonaws.com
+  ECR_PACK_NAMESPACE: zero-trust-palette-packs/spectro-packs/archive
   PAGES_REPO: millerjem/millerjem.github.io
   PAGES_BRANCH: master
   PAGES_ARTIFACT_DIR: zta
@@ -92,6 +95,42 @@ jobs:
               --annotation "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" \
               --annotation "org.opencontainers.image.description=Spectro Cloud Palette pack archive for $pack_name" \
               "$package:application/vnd.spectrocloud.palette.pack.layer.v1.tar+gzip"
+          done
+
+      - name: Push Palette pack archives to ECR
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.ECR_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.ECR_AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.ECR_AWS_SESSION_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${AWS_ACCESS_KEY_ID:-}" ] || [ -z "${AWS_SECRET_ACCESS_KEY:-}" ]; then
+            echo "Skipping ECR pack publish because ECR_AWS_ACCESS_KEY_ID and ECR_AWS_SECRET_ACCESS_KEY are not configured."
+            exit 0
+          fi
+
+          aws ecr get-login-password --region "$ECR_AWS_REGION" \
+            | oras login "$ECR_REGISTRY" --username AWS --password-stdin
+
+          for package in "$PACK_PACKAGE_DIR"/*.tar.gz; do
+            pack_file="$(basename "$package")"
+            pack_ref="${pack_file%.tar.gz}"
+            pack_name="$(printf '%s\n' "$pack_ref" | sed -E 's/-[0-9]+\.[0-9]+\.[0-9]+.*$//')"
+            pack_version="$(printf '%s\n' "$pack_ref" | sed -E 's/^.*-([0-9]+\.[0-9]+\.[0-9]+.*)$/\1/')"
+            ecr_repository="$ECR_PACK_NAMESPACE/$pack_name"
+
+            aws ecr describe-repositories \
+              --region "$ECR_AWS_REGION" \
+              --repository-names "$ecr_repository" >/dev/null 2>&1 \
+              || aws ecr create-repository \
+                --region "$ECR_AWS_REGION" \
+                --repository-name "$ecr_repository" >/dev/null
+
+            (
+              cd "$PACK_PACKAGE_DIR"
+              oras push "$ECR_REGISTRY/$ecr_repository:$pack_version" "$pack_file"
+            )
           done
 
       - name: Publish static artifacts to GitHub Pages repo
@@ -193,4 +232,5 @@ jobs:
             pack_name="$(printf '%s\n' "$pack_ref" | sed -E 's/-[0-9]+\.[0-9]+\.[0-9]+.*$//')"
             pack_version="$(printf '%s\n' "$pack_ref" | sed -E 's/^.*-([0-9]+\.[0-9]+\.[0-9]+.*)$/\1/')"
             printf 'oras pull %s/%s:%s\n' "$PACK_OCI_NAMESPACE" "$pack_name" "$pack_version"
+            printf 'oras pull %s/%s/%s:%s\n' "$ECR_REGISTRY" "$ECR_PACK_NAMESPACE" "$pack_name" "$pack_version"
           done
