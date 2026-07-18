@@ -1,0 +1,19 @@
+# Default helm-ignore + neon-agent-watch additions. Keep this list
+# narrow — `helm package` ships everything else, so a `.png` inside
+# the chart dir lands in the tarball unless excluded here.
+.DS_Store
+.git/
+.gitignore
+.idea/
+.vscode/
+*.tmproj
+*.swp
+*.bak
+*.tgz
+
+# Screenshots are for the GitHub-rendered README + design-partner
+# packets, not the packaged chart artifact. The chart's job is the
+# templates + CRDs + values; the README references PNGs via relative
+# path which still resolves on github.com, gitlab.com, and Artifact
+# Hub even without these files traveling inside the .tgz.
+screenshots/

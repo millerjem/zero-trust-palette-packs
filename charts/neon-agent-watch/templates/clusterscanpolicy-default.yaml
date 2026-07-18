@@ -1,0 +1,49 @@
+{{- if .Values.defaultPolicy.install -}}
+apiVersion: neonscan.polyswarm.io/v1alpha1
+kind: ClusterScanPolicy
+metadata:
+  name: default
+  labels:
+    {{- include "neon-agent-watch.labels" . | nindent 4 }}
+  annotations:
+    # Helm hook so the policy is created on install + upgrade but not
+    # owned by the release — the customer's GitOps takes over once the
+    # initial seed lands.
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "1"
+    "helm.sh/resource-policy": keep
+spec:
+  scope:
+    namespaceSelector:
+      matchLabels: {}
+      excludeNames:
+        {{- range .Values.namespaces.exclude }}
+        - {{ . | quote }}
+        {{- end }}
+    {{- with .Values.labelSelector }}
+    labelSelector: {{ . | quote }}
+    {{- end }}
+  cadence:
+    reconcileInterval: {{ .Values.reconcileInterval | default "1m" | quote }}
+    rescanInterval: {{ .Values.rescanInterval | default "24h" | quote }}
+    rescanJitter: {{ .Values.rescanJitter | default "15m" | quote }}
+    maxConcurrentScans: {{ .Values.scanWorkers | default 5 }}
+    scanType: {{ .Values.scanType | default "quick" | quote }}
+  registries:
+    enablePrivateRegistries: {{ .Values.enablePrivateRegistries | default false }}
+    allowPushFallback: {{ .Values.allowPushFallback | default false }}
+    {{- with .Values.registryAllowlist }}
+    allowlist:
+      {{- range . }}
+      - {{ . | quote }}
+      {{- end }}
+    {{- end }}
+  retention:
+    completeAge: {{ .Values.defaultPolicy.retention.completeAge | default "14d" | quote }}
+    failedAge: {{ .Values.defaultPolicy.retention.failedAge | default "7d" | quote }}
+    staleAge: {{ .Values.defaultPolicy.retention.staleAge | default "30d" | quote }}
+  alerting:
+    riskScoreThreshold: {{ .Values.defaultPolicy.alerting.riskScoreThreshold | default 0.70 }}
+    alertOnMalware: {{ .Values.defaultPolicy.alerting.alertOnMalware | default true }}
+    alertOnDegradation: {{ .Values.defaultPolicy.alerting.alertOnDegradation | default true }}
+{{- end }}

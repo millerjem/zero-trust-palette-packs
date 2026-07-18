@@ -1,0 +1,56 @@
+{
+  "addonType": "system app",
+  "ansibleRoles": [],
+  "annotations": {
+    "source": "polyswarm/neon-agent-chart",
+    "contributor": "polyswarm",
+    "purpose": "container-security-runtime-scanning",
+    "upstreamRepository": "https://github.com/polyswarm/neon-agent-chart",
+    "upstreamTag": "v0.3.2",
+    "upstreamCommit": "b16383001a8d4300b1ee3f9174669a4f346a20bc",
+    "upstreamChart": "neon-agent-watch",
+    "upstreamChartVersion": "0.3.1",
+    "upstreamAppVersion": "0.3.1",
+    "spectrocloud.com/category": "security",
+    "spectrocloud.com/displayName": "NeonScan Watcher",
+    "spectrocloud.com/upstream": "https://github.com/polyswarm/neon-agent-chart"
+  },
+  "category": "security",
+  "charts": [
+    "charts/neon-agent-watch-0.3.1.tgz"
+  ],
+  "cloudTypes": [
+    "all"
+  ],
+  "displayName": "NeonScan Watcher",
+  "kubeManifests": [],
+  "kubeVersion": ">=1.28.0-0",
+  "layer": "addon",
+  "name": "neon-agent-watch",
+  "version": "0.3.6",
+  "constraints": {
+    "dependencies": [
+      {
+        "packName": "kubernetes",
+        "layer": "k8s",
+        "minVersion": "1.28",
+        "maxVersion": "",
+        "type": "optional"
+      },
+      {
+        "packName": "kubernetes-eks",
+        "layer": "k8s",
+        "minVersion": "1.28",
+        "maxVersion": "",
+        "type": "optional"
+      },
+      {
+        "packName": "kubernetes-aks",
+        "layer": "k8s",
+        "minVersion": "1.28",
+        "maxVersion": "",
+        "type": "optional"
+      }
+    ]
+  }
+}

@@ -1,0 +1,43 @@
+{{- $name := include "neon-agent-watch.fullname" . -}}
+neon-agent-watch v{{ .Chart.Version }} installed.
+
+Watcher pod:
+  kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/name={{ include "neon-agent-watch.name" . }}
+
+Metrics endpoint (port-forward to scrape locally):
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ $name }}-metrics 9090:9090
+
+CRDs registered:
+  kubectl get crd \
+    imagescanresults.neonscan.polyswarm.io \
+    clusterscanpolicies.neonscan.polyswarm.io \
+    skippedimages.neonscan.polyswarm.io
+
+Browse current scans:
+  kubectl get imagescanresults -A
+  kubectl get clusterscanpolicy default -o yaml
+  kubectl get skippedimages
+
+{{- if not .Values.apiKey.value }}{{- if not .Values.apiKey.existingSecret }}
+
+NOTE: No API key configured. The watcher will be unable to submit scans
+until you set apiKey.value or apiKey.existingSecret in values.yaml.
+{{- end }}{{- end }}
+
+{{- if and (eq .Values.state.backend "sqlite") (not .Values.persistence.enabled) }}
+
+WARN: persistence.enabled is false. The watcher is running in stateless
+mode; SQLite state will be lost on every pod restart. The 'WatcherStateLost'
+PrometheusRule will fire if rules are enabled. Flip persistence.enabled=true
+to silence.
+{{- end }}
+
+{{- if eq .Values.state.backend "postgres" }}
+
+State backend: Postgres ({{ .Values.state.postgres.dsn | default "<from existingSecret>" }}).
+Watcher applies migrations on startup using a pg_advisory_lock; concurrent
+watcher pods race-safely.
+{{- end }}
+
+Spec: ~/neonscan/specs/neon-agent/03-spectro-bundle.md
+Issues: https://github.com/polyswarm/neon-agent/issues

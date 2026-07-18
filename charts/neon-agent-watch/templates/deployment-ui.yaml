@@ -1,0 +1,173 @@
+{{- if and .Values.ui.enabled (eq (.Values.ui.mode | default "in-process") "sidecar") }}
+# Sibling-Deployment shape — opt in via `ui.mode: sidecar`. Same image
+# as the watcher; different `args:` invoke `neon-agent ui` (read-only
+# against the cluster's CRDs). Per
+# ~/neonscan/specs/neon-agent/05-lite-ui.md §"Deployment".
+#
+# Why this would be chosen over in-process:
+#   - Separation of failure domains. A UI-handler crash doesn't
+#     restart the reconciler.
+#   - Independent scale: sidecar Deployment can run replicas > 1
+#     behind the Service; the reconciler stays singleton.
+#   - Tighter RBAC story (future): a separate ServiceAccount with
+#     read-only access can replace the shared one. For v1.5 the
+#     watcher SA is reused — the binary's `ui` subcommand never
+#     issues writes by code, so the extra privileges are unused.
+#
+# Caveats documented in values.yaml:
+#   - When state.backend=sqlite + persistence.enabled=true, the PVC
+#     is RWO so this sidecar can't mount it. Observations panel is
+#     hidden (--state-dsn left empty).
+#   - When state.backend=postgres, the same DSN is reused; the
+#     binary opens read-only.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "neon-agent-watch.fullname" . }}-ui
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "neon-agent-watch.uiLabels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.ui.replicas | default 1 }}
+  strategy:
+    type: RollingUpdate          # Read-only; multiple pods are safe.
+  selector:
+    matchLabels:
+      {{- include "neon-agent-watch.uiSelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "neon-agent-watch.uiSelectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/values: {{ .Values | toYaml | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "neon-agent-watch.serviceAccountName" . }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: ui
+          image: {{ include "neon-agent-watch.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          args:
+            - ui
+            - --listen={{ .Values.ui.listen | default ":8090" }}
+            {{- with .Values.clusterId }}
+            - --cluster-id={{ . }}
+            {{- end }}
+            {{- with .Values.ui.saasUrl }}
+            - --saas-url={{ . }}
+            {{- end }}
+            {{- if .Values.ui.basicAuth.enabled }}
+            - --basic-auth-user={{ .Values.ui.basicAuth.value.user | default "admin" }}
+            - --basic-auth-password-file=/etc/neon-agent/ui/basic-auth-password
+            {{- end }}
+            {{- if .Values.runtimeObservation.enabled }}
+            - --runtime-enabled
+            {{- end }}
+            {{- if eq .Values.state.backend "postgres" }}
+            # Postgres backend: open the same DSN the watcher uses.
+            # The binary only issues read queries through the Store
+            # interface; tightening the RO role is a future hardening
+            # step (annotated in values.yaml).
+            - --state-dsn=$(STATE_DSN)
+            {{- end }}
+          env:
+            # POLYSWARM_API_KEY + URI — optional. When set, the UI's
+            # Findings + Packages tabs are enabled (handlers_findings.go
+            # proxies to NeonScan with this key, server-side cached).
+            # When unset, those routes 404 cleanly and the SPA hides
+            # the tabs. The Open-in-NeonScan deep-link path doesn't
+            # need this — it's pure navigation, no outbound call.
+            {{- if .Values.apiKey.value }}
+            - name: POLYSWARM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "neon-agent-watch.apiKeySecretName" . }}
+                  key: POLYSWARM_API_KEY
+            {{- else if .Values.apiKey.existingSecret }}
+            - name: POLYSWARM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.apiKey.existingSecret }}
+                  key: POLYSWARM_API_KEY
+            {{- end }}
+            {{- with .Values.apiUrl }}
+            - name: POLYSWARM_API_URI
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if eq .Values.state.backend "postgres" }}
+            - name: STATE_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "neon-agent-watch.stateDsnSecretName" . }}
+                  key: dsn
+            {{- end }}
+          ports:
+            - name: ui
+              containerPort: {{ trimPrefix ":" (.Values.ui.listen | default ":8090") | atoi }}
+              protocol: TCP
+          {{- if .Values.ui.basicAuth.enabled }}
+          volumeMounts:
+            - name: basic-auth
+              mountPath: /etc/neon-agent/ui
+              readOnly: true
+          {{- end }}
+          {{- with .Values.ui.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: ui
+            initialDelaySeconds: 5
+            periodSeconds: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: ui
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+      {{- if .Values.ui.basicAuth.enabled }}
+      volumes:
+        - name: basic-auth
+          secret:
+            secretName: {{ if .Values.ui.basicAuth.existingSecret -}}
+              {{ .Values.ui.basicAuth.existingSecret }}
+            {{- else -}}
+              {{ include "neon-agent-watch.fullname" . }}-ui-basic-auth
+            {{- end }}
+            items:
+              - key: password
+                path: basic-auth-password
+      {{- end }}
+{{- end }}

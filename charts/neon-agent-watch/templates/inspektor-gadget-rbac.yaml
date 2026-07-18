@@ -1,0 +1,72 @@
+{{- /*
+RBAC for the Inspektor Gadget DaemonSet — kept independent of the
+watcher's SA so the privileged producer's permissions are auditable
+on their own. IG's headless control plane uses these to enrich
+trace_open events with pod/container metadata before publishing them.
+
+Gating mirrors the DaemonSet itself.
+*/}}
+{{- if and .Values.runtimeObservation.enabled .Values.runtimeObservation.inspektorGadget.enabled -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "neon-agent-watch.igServiceAccountName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "neon-agent-watch.igLabels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "neon-agent-watch.fullname" . }}-gadget
+  labels:
+    {{- include "neon-agent-watch.igLabels" . | nindent 4 }}
+rules:
+  # Pod / namespace enrichment — IG joins eBPF events to pod metadata
+  # using these reads. Cluster-wide because the DS watches every node.
+  - apiGroups: [""]
+    resources: [pods, namespaces, nodes]
+    verbs: [get, list, watch]
+  # ConfigMaps — IG's controller mode watches its own config CM
+  # (cluster-wide reflector). Without this, gadgettracermanager spams
+  # "configmaps is forbidden" every ~30s. Read-only is sufficient.
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, watch]
+  # Owner-reference enrichment — IG resolves pod → ReplicaSet →
+  # Deployment / DaemonSet / StatefulSet (+ Job for CronJob-spawned
+  # pods like the artifact-index-huntsdeadlinejob in e2k) so trace
+  # events carry the workload kind, not just the pod name.
+  - apiGroups: ["apps"]
+    resources: [daemonsets, deployments, replicasets, statefulsets]
+    verbs: [get, list, watch]
+  - apiGroups: ["batch"]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch]
+  # IG's Trace CRD. The DS's per-node controller-runtime reconciler
+  # *watches* Trace and *patches* its status with operationError /
+  # operationWarning / output. Without `traces/status` patch the
+  # gadget reconciliation silently fails after the very first attempt
+  # ("traces/status forbidden") and .status stays empty.
+  - apiGroups: [gadget.kinvolk.io]
+    resources: [traces]
+    verbs: [get, list, watch, create, patch, update, delete]
+  - apiGroups: [gadget.kinvolk.io]
+    resources: [traces/status]
+    verbs: [get, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "neon-agent-watch.fullname" . }}-gadget
+  labels:
+    {{- include "neon-agent-watch.igLabels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "neon-agent-watch.fullname" . }}-gadget
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "neon-agent-watch.igServiceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

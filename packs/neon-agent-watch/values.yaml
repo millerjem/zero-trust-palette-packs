@@ -1,0 +1,383 @@
+pack:
+  namespace: neon-agent
+charts:
+  neon-agent-watch:
+    # neon-agent-watch pack values.yaml
+    #
+    # Canonical reference: ~/neonscan/specs/neon-agent/03-spectro-bundle.md
+    # Anything below that disagrees with the spec is a bug — the spec wins.
+
+    # --- Core --------------------------------------------------------------
+    image:
+      # Public ghcr.io image — Go binary + embedded SPA, distroless base,
+      # no Node.js at runtime. Multi-arch (linux/amd64 + linux/arm64).
+      # Built by .github/workflows/release.yml on tag push.
+      repository: ghcr.io/polyswarm/neon-agent
+      tag: ""                                          # default = chart appVersion
+      pullPolicy: IfNotPresent
+
+    # UI image surface — wired into the chart but the Deployment is gated
+    # behind ui.enabled (default off in v1alpha1; flips to on once
+    # neon-agent-ui ships per spec 05-lite-ui.md).
+    uiImage:
+      repository: registry.polyswarm.io/neon-agent-ui
+      tag: ""
+      pullPolicy: IfNotPresent
+
+    apiKey:
+      # Required. Supply EITHER value (created into a generated Secret), OR
+      # existingSecret (must contain a key named POLYSWARM_API_KEY). If both
+      # are set, value wins.
+      value: ""
+      existingSecret: ""
+
+    apiUrl: ""               # default falls back to neon-agent's compiled-in URL
+
+    community: ""            # PolySwarm community tag; empty = "default"
+
+    clusterId: ""            # tags scan submissions for SaaS multi-cluster grouping;
+                             # empty leaves them unscoped. See 05-lite-ui.md
+                             # §Cluster identity.
+
+    # --- Discovery scope ---------------------------------------------------
+    namespaces:
+      include: []            # empty = all readable namespaces
+      exclude:               # always excluded; merged into selector
+        - kube-system
+        - kube-public
+        - kube-node-lease
+        - spectro-system
+
+    labelSelector: ""        # standard k8s label selector applied to pods
+
+    # --- Cadence -----------------------------------------------------------
+    # These end up in the default ClusterScanPolicy. Editable via
+    # `kubectl edit clusterscanpolicy default` post-install; values here
+    # only seed the initial policy.
+    reconcileInterval: 1m
+    rescanInterval: 24h
+    rescanJitter: 15m
+    scanWorkers: 4
+    scanType: quick
+
+    # --- Private registries -----------------------------------------------
+    # Both opt-in. Default behaviour: scan public images only, with each
+    # pod's pull string. No imagePullSecret reads, no image bytes leaving
+    # the cluster. See 02-watcher.md §Private-registry credentials.
+    enablePrivateRegistries: false
+    allowPushFallback: false
+    registryAllowlist: []
+
+    # --- State backend ----------------------------------------------------
+    state:
+      backend: sqlite                # sqlite | postgres
+      retention: 14d                 # prune terminal scan rows older than this
+
+      # Hung-scan recovery — closes two failure modes:
+      #   1. Orphan reattach: on startup, the watcher walks every
+      #      non-terminal ImageScanResult and recreates the inflight_polls
+      #      row from status.scanID when missing. Catches state-backend
+      #      swaps and pod restarts without persistence.
+      #   2. Stale sweep: a periodic check force-fails CRDs stuck in
+      #      Scanning past staleScanTimeout, so the bucket can't grow
+      #      unbounded when the API loses or hangs on a scan.
+      reattachOrphans: true
+      staleScanTimeout: 30m
+      staleSweepInterval: 5m
+
+      # Rescan reconcile — keeps the cluster's scan record fresh by
+      # periodically resubmitting CRDs whose verdict has aged past its
+      # per-category interval. Three cadences:
+      #   - Complete: refresh stale verdicts (rescanInterval, default 24h)
+      #   - Failed (reason=ScanError|ScanTimedOut): retry transient
+      #     failures aggressively (rescanFailedInterval, default 1h)
+      #   - Unresolvable (reason=ImagePullFailed): probe pull-failure
+      #     recovery on a slower cadence so an operator credentials fix
+      #     can land before the next attempt (rescanUnresolvableInterval,
+      #     default 6h)
+      # Per-CRD opt-out: annotation `neonscan.polyswarm.io/rescan: never`.
+      # Lowering rescanSweepInterval makes the loop more reactive at the
+      # cost of more apiserver list traffic; defaults are conservative.
+      rescanFailedInterval: 1h
+      rescanUnresolvableInterval: 6h
+      rescanSweepInterval: 5m
+
+      sqlite:
+        path: /var/lib/neon-agent/state.db
+
+      postgres:
+        # Supply EITHER `dsn` (created into a generated Secret), OR
+        # `existingSecret` referencing a Secret with a `dsn` key.
+        # Postgres backend is Phase 1.5; the chart accepts the values for
+        # forward-compat but doesn't render the Postgres path until v0.2.x.
+        dsn: ""
+        existingSecret: ""
+        schema: ""
+        maxConns: 10
+        sslMode: ""
+
+    # --- Persistence (sqlite-only) ----------------------------------------
+    # Ignored when state.backend=postgres.
+    persistence:
+      enabled: true                  # opt-in PVC; see 02-watcher.md §Persistence
+      size: 1Gi
+      storageClass: ""               # empty = cluster default
+      accessMode: ReadWriteOnce
+
+    # --- Lite in-cluster UI ----------------------------------------------
+    # See 05-lite-ui.md. Phase 1.5 — chart values exist for forward-compat
+    # but the UI Deployment is not rendered in v0.1.x because the
+    # neon-agent-ui image hasn't shipped yet.
+    ui:
+      enabled: true                  # SPA + REST live in the same Go binary; no extra image
+      # mode: 'in-process' runs the UI HTTP handler inside the watcher
+      # Deployment (default — single Deployment, single process, shared
+      # informer cache). 'sidecar' opts into the legacy two-Deployment
+      # model where the UI runs as a separate `neon-agent ui` pod with
+      # read-only kube creds. Per 05-lite-ui.md §"Deployment".
+      mode: in-process
+      listen: ":8090"                # only honored in in-process mode
+      replicas: 1                    # only honored in sidecar mode
+      service:
+        type: ClusterIP
+        port: 8090
+      basicAuth:
+        enabled: false
+        value:
+          user: ""
+          password: ""
+        existingSecret: ""
+      saasUrl: ""
+      observationsDb:
+        enabled: false
+        dsn: ""
+        existingSecret: ""
+      # Sidecar-mode resource block; in-process mode reuses the watcher's
+      # 'resources:' set since they share the process.
+      resources:
+        requests:
+          cpu: 100m
+          memory: 256Mi
+        limits:
+          cpu: 500m
+          memory: 512Mi
+
+    # --- Metrics + alerting -----------------------------------------------
+    prometheus:
+      serviceMonitor:
+        enabled: false               # opt-in; needs prometheus-operator CRDs
+        namespace: ""                # default = release namespace
+        interval: 30s
+        labels: {}
+      rules:
+        enabled: false               # opt-in; ships the rule set in 02-watcher.md
+        namespace: ""
+
+    # --- Runtime observability (Phase 2) -----------------------------------
+    # See neonscan/specs/neon-agent/06-runtime-observability.md.
+    #
+    # When enabled, the watcher pod additionally starts three goroutines:
+    #   1. Ingest          consumes ObservedPackage events from an in-memory
+    #                      channel, writes runtime_packages / audit_log /
+    #                      pending_scan_requests rows.
+    #   2. Drain           polls pending_scan_requests, POSTs each to
+    #                      neonscan via /v3/cs/package with a verify_hint{}
+    #                      block, backfills the dedup row on success.
+    #   3. CRDReconciler   periodically reflects runtime_packages into
+    #                      PackageScanResult + RuntimeImageInventory CRDs.
+    #
+    # v1: the event channel itself stays empty in this release. Inspektor
+    # Gadget DaemonSet wiring lands in P2-12 (deferred to P2.5). Until
+    # then the pipeline can be exercised via `neon-agent test-observe`
+    # (development) or by writing rows directly into the local DB.
+    #
+    # Phase-2 RBAC verbs + the two phase-2 CRDs are also gated on
+    # `enabled`; flipping it on after install requires the CRDs to be
+    # applied (helm upgrade re-applies chart/crds/).
+    # --- Multi-pod coordination -------------------------------------------
+    # Auto-on when state.backend=postgres AND replicas>1; cargo-cult for
+    # SQLite-backed installs (those can't share state and the lease
+    # achieves nothing). Override to force on/off.
+    leaderElect:
+      enabled: null              # null = auto (postgres + replicas>1)
+      # leaseName: <fullname>-watcher  # override the Lease object name
+
+    # Watcher replica count. >1 is only safe with state.backend=postgres
+    # and leaderElect.enabled=true (the leader runs discovery; followers
+    # idle until they win the lease). SQLite installs MUST stay at 1.
+    replicas: 1
+
+    # --- Which images to scan ----------------------------------------------
+    # Default `public` only submits images we can pull anonymously (a
+    # static well-known-public host list plus an anonymous-HEAD probe for
+    # ambiguous hosts like docker.io / ghcr.io / quay.io / gcr.io variants
+    # / registry.gitlab.com). Private images get a SkippedImage CRD with
+    # reason=AnonymousPullForbidden / DefinitelyPrivateHost / NotInPublicAllowlist
+    # and never hit the NeonScan API.
+    #
+    # Set to `all` to submit every image the watcher sees (private failures
+    # fail loudly at the registry-cred resolution step; enable
+    # enablePrivateRegistries to use imagePullSecrets). Set to `allowlisted`
+    # to skip the probe and rely only on the static host list +
+    # registryAllowlist below.
+    scanMode: public
+
+    runtimeObservation:
+      enabled: false
+
+      # Drain loop cadence — how often pending_scan_requests is polled.
+      # Smaller = faster recovery from backend outages; larger = lighter
+      # DB load. Default matches spec §"scanBackend.backoff" cadence.
+      drainInterval: 5s
+
+      # CRD reconciler cadence — how often runtime_packages is walked and
+      # PSR + RTI CRDs refreshed.
+      reconcileInterval: 30s
+
+      # In-memory ObservedPackage event channel buffer. Overflow events
+      # drop with a metric increment; size to absorb burst load from
+      # cold-starting workloads (e.g. an ML pod importing 200-300
+      # packages in 30s).
+      eventBufferSize: 1024
+
+      # Exponential-backoff bounds for retrying a failed package-scan
+      # submission. Spec §"scanBackend.backoff" defaults.
+      scanBackoff:
+        initial: 30s
+        max: 30m
+
+      # --- Forward-compat hooks (not consumed by v1 binary) ----------------
+      # These mirror spec §"What runs in the bundle". Defined here so the
+      # values surface is stable; consumed by P2-5.1+ (source verification),
+      # P2-12 (Inspektor Gadget), and the chart's privateRegistries[]
+      # config path.
+      sourceVerification:
+        enabled: true
+        registries:
+          pypi:  "https://pypi.org"
+          npm:   "https://registry.npmjs.org"
+          nuget: "https://api.nuget.org/v3-flatcontainer"
+          maven: "https://repo.maven.apache.org/maven2"
+        privateRegistries: []
+        onUnknown: "warn"   # warn | fail-closed
+
+      scanBackend:
+        mode: "saas"        # saas | in-cluster | none
+        url: ""             # empty = default for the mode
+        bufferCap: 10000
+        bufferMaxAge: 24h
+
+      observe:
+        languages: [python, node]
+        rateLimit:
+          perContainerPerHour: 200
+          globalPerHour: 5000
+
+      # Inspektor Gadget DaemonSet — P2-12. The eBPF producer that feeds
+      # trace_open / trace_exec events into neon-agent's runtimeobs ingest
+      # plane. Privileged + host-mounted; opt-in per spec §"What runs in
+      # the bundle". Disabled by default even when runtimeObservation.enabled
+      # so the rest of the runtime-obs surface (CRDs, lite UI gating,
+      # store API) can land without forcing the privileged DaemonSet on
+      # every install.
+      inspektorGadget:
+        enabled: false
+        # Default image pinned at chart-publish time; override per-cluster.
+        # The chart's appVersion controls neon-agent itself, so IG gets its
+        # own pin to make supply-chain audit obvious.
+        image: "ghcr.io/inspektor-gadget/inspektor-gadget:v0.41.0"
+        imagePullPolicy: IfNotPresent
+        # IG needs the host's kernel surfaces. The chart wires the standard
+        # set documented at https://www.inspektor-gadget.io/docs/latest/devel/install-distro
+        # (debugfs, bpf fs, cgroup fs, host /proc + /run). e2k's --ebpf
+        # k3d flag (charts/client/e2k/cluster.py) mounts these on each
+        # node; bare k3s/k3d clusters need the same.
+        hostPID: true
+        # Privileged DS is the path of least resistance for CO-RE eBPF
+        # across kernel versions. Customers running with PSA restrictions
+        # can swap in the fine-grained capabilities at the bottom of this
+        # block — left commented as a reference, not the default.
+        privileged: true
+        # capabilities:
+        #   add: [SYS_ADMIN, SYS_RESOURCE, SYS_PTRACE, BPF, PERFMON, NET_ADMIN, IPC_LOCK]
+        nodeSelector:
+          kubernetes.io/os: linux
+        # Tolerate every taint by default — IG should run on every node
+        # the workloads-of-interest run on, including control-plane nodes
+        # in single-node dev clusters (k3d / e2k).
+        tolerations:
+          - operator: Exists
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        # IG v0.40+ ConfigMap tunables — rendered into
+        # inspektor-gadget-config.yaml. Empty / unset leaves IG defaults
+        # in place.
+        hookMode: "auto"                 # auto | fanotify | podinformer | none
+        fallbackPodInformer: true
+        eventsBufferLength: 16384
+        # K3s ships containerd at /run/k3s/containerd/containerd.sock
+        # rather than the canonical /run/containerd/containerd.sock. Set
+        # explicitly so IG doesn't waste a startup probe on the wrong
+        # path; leave "" on stock containerd / cri-o installs.
+        containerdSocketPath: "/run/k3s/containerd/containerd.sock"
+        # Optional pod-level annotations / labels (e.g. Datadog tags).
+        podAnnotations: {}
+        podLabels: {}
+
+    # --- Default ClusterScanPolicy -----------------------------------------
+    # Created at install time if no ClusterScanPolicy named 'default' yet
+    # exists in the cluster. Disabled the first time after which the
+    # customer's GitOps takes over via `kubectl edit clusterscanpolicy default`.
+    defaultPolicy:
+      install: true
+      alerting:
+        riskScoreThreshold: 0.70
+        alertOnMalware: true
+        alertOnDegradation: true
+      retention:
+        completeAge: 14d
+        failedAge: 7d
+        staleAge: 30d
+
+    # --- Pod surface (watcher) ---------------------------------------------
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+    priorityClassName: ""
+
+    podAnnotations: {}
+    podLabels: {}
+
+    # Container-level security context. Defaults are restrictive — flip
+    # fields here if your cluster policy needs different settings.
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
+      readOnlyRootFilesystem: true
+      runAsNonRoot: true
+      runAsUser: 65532
+      runAsGroup: 65532
+      seccompProfile:
+        type: RuntimeDefault
+
+    # Pod-level security context. Defaults align with restricted PSS.
+    podSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 65532
+      runAsGroup: 65532
+      fsGroup: 65532
+      seccompProfile:
+        type: RuntimeDefault

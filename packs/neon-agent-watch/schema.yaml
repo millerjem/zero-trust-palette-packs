@@ -1,0 +1,22 @@
+charts.neon-agent-watch.apiKey.value:
+  schema: "{{ format \"${password}\" | hints \"PolySwarm API key. Prefer apiKey.existingSecret for production GitOps flows.\" }}"
+charts.neon-agent-watch.apiKey.existingSecret:
+  schema: "{{ format \"${string}\" | hints \"Existing Kubernetes Secret containing POLYSWARM_API_KEY.\" }}"
+charts.neon-agent-watch.clusterId:
+  schema: "{{ format \"${string}\" | hints \"Stable cluster identifier stamped onto NeonScan result CRDs and used for multi-cluster grouping.\" }}"
+charts.neon-agent-watch.replicas:
+  schema: "{{ format \"${number:[1-10]}\" | hints \"Watcher replica count. Keep this at 1 for SQLite installs; use Postgres state and leader election before increasing it.\" }}"
+charts.neon-agent-watch.scanMode:
+  schema: "{{ format \"${list:[public,all]}\" | hints \"Image selection mode: public for anonymously pullable images, or all to try every image.\" }}"
+charts.neon-agent-watch.scanType:
+  schema: "{{ format \"${list:[quick,deep,full]}\" | hints \"NeonScan scan depth for container images: quick, deep, or full.\" }}"
+charts.neon-agent-watch.enablePrivateRegistries:
+  schema: "{{ format \"${boolean}\" | hints \"Resolve pod and ServiceAccount imagePullSecrets so private registry images can be scanned.\" }}"
+charts.neon-agent-watch.allowPushFallback:
+  schema: "{{ format \"${boolean}\" | hints \"Allow fallback that pushes private image bytes to NeonScan when server-side registry pull fails. Leave disabled unless explicitly approved.\" }}"
+charts.neon-agent-watch.ui.replicas:
+  schema: "{{ format \"${number:[1-10]}\" | hints \"Replica count for the separate UI Deployment when ui.mode is sidecar.\" }}"
+charts.neon-agent-watch.ui.basicAuth.value.user:
+  schema: "{{ format \"${string}\" | hints \"Username for the NeonScan in-cluster UI when UI basic auth is enabled.\" }}"
+charts.neon-agent-watch.ui.basicAuth.value.password:
+  schema: "{{ format \"${password}\" | hints \"Password for the NeonScan in-cluster UI when UI basic auth is enabled and ui.basicAuth.existingSecret is empty.\" }}"

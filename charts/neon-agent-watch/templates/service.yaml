@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "neon-agent-watch.fullname" . }}-metrics
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "neon-agent-watch.watcherLabels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: metrics
+      port: 9090
+      targetPort: metrics
+      protocol: TCP
+  selector:
+    {{- include "neon-agent-watch.watcherSelectorLabels" . | nindent 4 }}
+{{- if .Values.ui.enabled }}
+---
+# Lite UI Service. Selector resolves to the right pods based on
+# ui.mode:
+#   - in-process: watcher Deployment's pods (UI HTTP handler runs
+#     alongside the reconciler in one process).
+#   - sidecar: dedicated UI Deployment from deployment-ui.yaml
+#     (read-only, scales independently of the reconciler).
+# Same Service name + port across modes so consumers (port-forward,
+# ingresses, Network Policies) don't change when the operator flips
+# ui.mode.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "neon-agent-watch.fullname" . }}-ui
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "neon-agent-watch.uiLabels" . | nindent 4 }}
+spec:
+  type: {{ .Values.ui.service.type | default "ClusterIP" }}
+  ports:
+    - name: http
+      port: {{ .Values.ui.service.port | default 8090 }}
+      targetPort: ui
+      protocol: TCP
+  selector:
+    {{- include "neon-agent-watch.uiServiceSelectorLabels" . | nindent 4 }}
+{{- end }}

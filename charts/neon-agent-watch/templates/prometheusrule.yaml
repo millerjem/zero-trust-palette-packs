@@ -1,0 +1,194 @@
+{{- if .Values.prometheus.rules.enabled -}}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "neon-agent-watch.fullname" . }}
+  namespace: {{ .Values.prometheus.rules.namespace | default .Release.Namespace }}
+  labels:
+    {{- include "neon-agent-watch.watcherLabels" . | nindent 4 }}
+spec:
+  groups:
+    - name: neon-agent-watch
+      rules:
+        # Spec 02-watcher.md §Alerting — initial four rules.
+        - alert: HighFindingsImageInCluster
+          expr: |
+            count by (cluster) (
+              count by (image_digest, cluster) (
+                neonagent_watch_image_digests_known
+              )
+            ) > 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Cluster has images flagged warning/danger by NeonScan"
+            description: |
+              One or more container images in this cluster have been
+              scored at recommendation=warning or danger by NeonScan for
+              over 10 minutes. Investigate via
+              `kubectl get imagescanresults -A -l neonscan.polyswarm.io/recommendation=danger`.
+
+        - alert: WatcherScanFailureRate
+          expr: |
+            rate(neonagent_watch_scans_failed_total[10m])
+              / clamp_min(rate(neonagent_watch_scans_submitted_total[10m]), 0.001)
+              > 0.05
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "neon-agent watcher scan submissions are failing"
+            description: |
+              More than 5% of scan submissions from {{`{{ $labels.namespace }}/{{ $labels.pod }}`}}
+              have failed in the last 10 minutes. Check the watcher logs
+              and the NeonScan API health.
+
+        - alert: WatcherReconcileLag
+          expr: |
+            histogram_quantile(0.95,
+              rate(neonagent_watch_reconcile_duration_seconds_bucket[5m]))
+              > 30
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "neon-agent watcher reconcile p95 > 30s"
+            description: |
+              The watcher's per-tick reconcile p95 latency has exceeded
+              30s for 15 minutes. Cluster pod count may have outgrown
+              the current resource limits, or apiserver list-watch is
+              degraded.
+
+        - alert: WatcherStateLost
+          expr: neonagent_watch_state_mode{mode="memory"} == 1
+          for: 5m
+          labels:
+            severity: info
+          annotations:
+            summary: "neon-agent watcher running stateless"
+            description: |
+              The watcher is running with persistence.enabled=false (or
+              --state-dsn :memory:). State is lost on restart and the
+              watcher will resubmit known digests after each restart.
+              The NeonScan API dedups them as cache hits, so this is
+              expensive but not unsafe. Flip persistence.enabled=true
+              to silence.
+{{- if .Values.runtimeObservation.enabled }}
+
+    # ------------------------------------------------------------------
+    # Phase-2 runtime-observation alerts. Per neonscan/specs/neon-agent/
+    # 06-runtime-observability.md. Gated on runtimeObservation.enabled so
+    # they don't fire on clusters that haven't opted into the pipeline.
+    # ------------------------------------------------------------------
+    - name: neon-agent-runtime-observation
+      rules:
+        # SourceVerified=tampered means the agent observed a package
+        # at runtime whose identity hash matches a *different* version
+        # on the upstream registry than what the package claims to be.
+        # This is the spec's incident-shape signal — any tampered row
+        # warrants a human look, fast.
+        - alert: RuntimeObservationTamperedDetected
+          expr: |
+            sum by (cluster) (
+              increase(neonagent_runtime_verifier_results_total{verdict="tampered"}[15m])
+            ) > 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Runtime drift: tampered package observed in cluster"
+            description: |
+              In the last 15 minutes the watcher's source-verification
+              path returned `tampered` for at least one observed
+              package — the identity hash matches a *different* version
+              on the upstream registry than what the loaded package
+              claims to be. Investigate via
+              `kubectl get psr -l neonscan.polyswarm.io/source-verdict=tampered -A`.
+
+        # Verifier transport errors >5% over 10m → upstream registry
+        # (PyPI/npm/nuget) is degraded or the cluster's egress is.
+        # Distinct from a clean `unknown` verdict.
+        - alert: RuntimeObservationVerifierErrorRate
+          expr: |
+            sum by (ecosystem) (rate(neonagent_runtime_verifier_errors_total[10m]))
+              / clamp_min(
+                  sum by (ecosystem) (rate(neonagent_runtime_verifier_results_total[10m]))
+                    + sum by (ecosystem) (rate(neonagent_runtime_verifier_errors_total[10m])),
+                  0.001
+                )
+              > 0.05
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Runtime source-verification error rate elevated for {{`{{ $labels.ecosystem }}`}}"
+            description: |
+              More than 5% of source-verification calls to the
+              {{`{{ $labels.ecosystem }}`}} registry have failed over the
+              last 10m. Check the watcher logs for the underlying
+              registry / DNS / TLS error.
+
+        # NeonScan package-scan submission failure rate >5%.
+        # Distinct from neonagent_watch_scans_failed_total (which
+        # covers container scans only).
+        - alert: RuntimeObservationScanSubmitErrors
+          expr: |
+            rate(neonagent_runtime_scan_submit_total{result="error"}[10m])
+              / clamp_min(
+                  rate(neonagent_runtime_scan_submit_total[10m]),
+                  0.001
+                )
+              > 0.05
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "neon-agent runtime drain failing to submit package scans"
+            description: |
+              More than 5% of POST /v3/cs/package submissions from the
+              runtime-observation drain loop have failed over the last
+              10m. NeonScan's package-scan route may be degraded.
+              pending_scan_requests is buffering work; verify the API
+              health before pending fills its bufferCap.
+
+        # Drain queue depth approaching the configured bufferCap means
+        # the API can't drain submissions as fast as observations
+        # arrive. 80% threshold gives operators time to react before
+        # eviction starts. Compares against a configurable bufferCap.
+        - alert: RuntimeObservationBufferFilling
+          expr: |
+            sum(neonagent_runtime_pending_scans) > {{ mul .Values.runtimeObservation.scanBackend.bufferCap 8 | div 10 }}
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Runtime-observation scan buffer filling toward bufferCap"
+            description: |
+              The pending_scan_requests queue depth has exceeded 80% of
+              runtimeObservation.scanBackend.bufferCap
+              ({{ .Values.runtimeObservation.scanBackend.bufferCap }})
+              for 10 minutes. Verified-priority rows will start
+              evicting once cap is reached; tampered / unknown /
+              private rows never evict and will block ingest if the
+              cap is sustained.
+
+        # Reconciler tick latency. The default 30s tick means a p95
+        # over 15s is half the budget — alert before we miss ticks.
+        - alert: RuntimeObservationReconcileLag
+          expr: |
+            histogram_quantile(0.95,
+              rate(neonagent_runtime_reconcile_seconds_bucket[5m]))
+              > 15
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Runtime-observation CRD reconciler tick p95 > 15s"
+            description: |
+              The CRD reconciler's per-tick wall time p95 has exceeded
+              15s for 15 minutes. The cluster's runtime_packages table
+              may have grown beyond the watcher's current resource
+              limits, or apiserver writes are slow.
+{{- end }}
+{{- end }}

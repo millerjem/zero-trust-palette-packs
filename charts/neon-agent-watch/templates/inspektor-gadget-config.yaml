@@ -1,0 +1,43 @@
+{{- /*
+ConfigMap consumed by gadgettracermanager at /etc/ig/config.yaml in
+the IG DaemonSet pod. v0.40+ migrated runtime-tunable settings off
+env-var flags into this config file; the env-var fallbacks emit
+deprecation warnings and several (events-buffer-length) now hard-fail
+when neither config nor env is set.
+
+Keys covered:
+  hook-mode             — how IG learns about container starts. `auto`
+                          picks fanotify+ebpf on capable kernels,
+                          falls back to podinformer otherwise.
+  fallback-pod-informer — keep pod informer running even when fanotify
+                          is the primary; recovers from missed events.
+  events-buffer-length  — per-tracer ringbuffer depth in events; spec
+                          §"In-memory event channel buffer" caps us
+                          well below this on the watcher side, so the
+                          IG default is fine.
+  containerd-socketpath — override for k3s / k3d where the socket
+                          lives at /run/k3s/containerd/containerd.sock
+                          rather than the default /run/containerd/
+                          containerd.sock. Set via Helm value
+                          `runtimeObservation.inspektorGadget.containerdSocketPath`;
+                          empty string keeps IG's auto-detection.
+*/}}
+{{- if and .Values.runtimeObservation.enabled .Values.runtimeObservation.inspektorGadget.enabled -}}
+{{- $ig := .Values.runtimeObservation.inspektorGadget -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "neon-agent-watch.fullname" . }}-gadget-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "neon-agent-watch.igLabels" . | nindent 4 }}
+data:
+  config.yaml: |
+    gadget-namespace: {{ .Release.Namespace | quote }}
+    hook-mode: {{ $ig.hookMode | default "auto" | quote }}
+    fallback-pod-informer: {{ $ig.fallbackPodInformer | default true }}
+    events-buffer-length: {{ $ig.eventsBufferLength | default 16384 }}
+    {{- with $ig.containerdSocketPath }}
+    containerd-socketpath: {{ . | quote }}
+    {{- end }}
+{{- end }}

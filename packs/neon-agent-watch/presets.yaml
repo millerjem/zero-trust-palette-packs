@@ -1,0 +1,176 @@
+presets:
+- name: scan-mode-public
+  displayName: Public
+  group: scan-mode
+  remove: []
+  add: |
+    charts:
+      neon-agent-watch:
+        scanMode: public
+- name: scan-mode-all
+  displayName: All
+  group: scan-mode
+  remove: []
+  add: |
+    charts:
+      neon-agent-watch:
+        scanMode: all
+- name: private-registry-scanning-enabled
+  displayName: Enabled
+  group: private-registry-scanning
+  remove: []
+  add: |
+    charts:
+      neon-agent-watch:
+        enablePrivateRegistries: true
+        allowPushFallback: false
+- name: private-registry-scanning-disabled
+  displayName: Disabled
+  group: private-registry-scanning
+  remove: []
+  add: |
+    charts:
+      neon-agent-watch:
+        enablePrivateRegistries: false
+        allowPushFallback: false
+- name: quick-scan
+  displayName: Quick
+  group: scan-type
+  remove: []
+  add: |
+    charts:
+      neon-agent-watch:
+        scanType: quick
+- name: deep-scan
+  displayName: Deep
+  group: scan-type
+  remove: []
+  add: |
+    charts:
+      neon-agent-watch:
+        scanType: deep
+- name: full-scan
+  displayName: Full
+  group: scan-type
+  remove: []
+  add: |
+    charts:
+      neon-agent-watch:
+        scanType: full
+- name: persistent-sqlite
+  displayName: Persistent SQLite
+  group: state
+  remove: []
+  add: |
+    charts:
+      neon-agent-watch:
+        state:
+          backend: sqlite
+        persistence:
+          enabled: true
+          size: 1Gi
+- name: ephemeral-sqlite
+  displayName: Ephemeral SQLite
+  group: state
+  remove: []
+  add: |
+    charts:
+      neon-agent-watch:
+        state:
+          backend: sqlite
+        persistence:
+          enabled: false
+- name: postgres-ha
+  displayName: Postgres HA
+  group: state
+  remove: []
+  add: |
+    charts:
+      neon-agent-watch:
+        replicas: 2
+        leaderElect:
+          enabled: true
+        state:
+          backend: postgres
+          postgres:
+            existingSecret: "neon-agent-postgres-dsn"
+            maxConns: 10
+        persistence:
+          enabled: false
+- name: in-process-ui
+  displayName: In-Process
+  group: ui-mode
+  remove: []
+  add: |
+    charts:
+      neon-agent-watch:
+        ui:
+          enabled: true
+          mode: in-process
+          basicAuth:
+            enabled: false
+- name: sidecar-ui
+  displayName: Sidecar
+  group: ui-mode
+  remove: []
+  add: |
+    charts:
+      neon-agent-watch:
+        ui:
+          enabled: true
+          mode: sidecar
+          replicas: 1
+          basicAuth:
+            enabled: false
+- name: authenticated-ui
+  displayName: Authenticated
+  group: ui-access
+  remove: []
+  add: |
+    charts:
+      neon-agent-watch:
+        ui:
+          enabled: true
+          basicAuth:
+            enabled: true
+            value:
+              user: "admin"
+              password: ""
+            existingSecret: ""
+- name: prometheus-operator
+  displayName: Prometheus Operator
+  group: monitoring
+  remove: []
+  add: |
+    charts:
+      neon-agent-watch:
+        prometheus:
+          serviceMonitor:
+            enabled: true
+            interval: 30s
+          rules:
+            enabled: true
+- name: runtime-observation
+  displayName: Enabled
+  group: runtime-observation
+  remove: []
+  add: |
+    charts:
+      neon-agent-watch:
+        runtimeObservation:
+          enabled: true
+          inspektorGadget:
+            enabled: false
+- name: runtime-observation-ebpf
+  displayName: eBPF
+  group: runtime-observation
+  remove: []
+  add: |
+    charts:
+      neon-agent-watch:
+        runtimeObservation:
+          enabled: true
+          producer: ig
+          inspektorGadget:
+            enabled: true
+            containerdSocketPath: "/run/containerd/containerd.sock"

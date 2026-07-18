@@ -1,0 +1,102 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "neon-agent-watch.fullname" . }}
+  labels:
+    {{- include "neon-agent-watch.watcherLabels" . | nindent 4 }}
+rules:
+  # Pod discovery: image extraction from ContainerStatus.ImageID and
+  # Spec.Containers[].Image. Watch lets us informer-cache the list.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+
+  # Namespace selection (matchLabels in ClusterScanPolicy.scope).
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list", "watch"]
+
+  # ServiceAccount lookup for ServiceAccount.imagePullSecrets walk
+  # (only relevant when enablePrivateRegistries=true, but listed
+  # unconditionally because RBAC granularity here doesn't matter and
+  # multiple SAs would otherwise be needed).
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    verbs: ["get", "list"]
+
+{{- if .Values.enablePrivateRegistries }}
+  # imagePullSecrets resolution. Conditional so a default install doesn't
+  # carry secret-read capabilities the watcher won't use.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch"]
+{{- end }}
+
+  # CRDs the watcher manages (per spec 04-crds.md §RBAC).
+  - apiGroups: ["neonscan.polyswarm.io"]
+    resources:
+      - imagescanresults
+      - imagescanresults/status
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["neonscan.polyswarm.io"]
+    resources:
+      - clusterscanpolicies
+      - clusterscanpolicies/status
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: ["neonscan.polyswarm.io"]
+    resources:
+      - skippedimages
+      - skippedimages/status
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+{{- if .Values.runtimeObservation.enabled }}
+  # Phase-2 runtime-observation kinds (spec 04-crds.md §Phase-2 CRDs).
+  # Gated on runtimeObservation.enabled so a default install doesn't
+  # bind verbs the watcher won't exercise. The CRDs themselves are
+  # only installed under the same gate.
+  - apiGroups: ["neonscan.polyswarm.io"]
+    resources:
+      - packagescanresults
+      - packagescanresults/status
+      - runtimeimageinventories
+      - runtimeimageinventories/status
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+  {{- if .Values.runtimeObservation.inspektorGadget.enabled }}
+  # P2-12 — the IG producer creates one
+  # `gadget.kinvolk.io/v1alpha1 Trace` CR per node (the per-node fan-
+  # out is required because IG's per-node trace controller filters by
+  # `trace.Spec.Node == r.Node`). Gated on
+  # runtimeObservation.inspektorGadget.enabled so clusters running
+  # with --runtime-producer=fixture (or none) don't carry verbs they
+  # won't use.
+  - apiGroups: ["gadget.kinvolk.io"]
+    resources: ["traces"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Tier C — the IGProducer streams `gadgettracermanager -call
+  # receive-stream` from each IG DS pod via the Pod/exec subresource.
+  # The exec runs *inside the gadget container* (Unix-socket-local to
+  # the gadgettracermanager gRPC server) so no host-network traversal
+  # is needed.
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+  {{- end }}
+{{- end }}
+
+  # Multi-pod watcher coordination (Phase 1.5 with Postgres backend).
+  # Lease lets one pod own the discovery loop while polling shards
+  # across pods via the SQLite/Postgres SKIP LOCKED path. Adding the
+  # verbs here so the v0.2.x flip doesn't need a chart upgrade.
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+  # Event emission for MalwareDetected / HighRiskImage / RiskDegradation
+  # (spec 11-operator.md). Phase-2 surface; harmless to include now.
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+  - apiGroups: ["events.k8s.io"]
+    resources: ["events"]
+    verbs: ["create", "patch"]

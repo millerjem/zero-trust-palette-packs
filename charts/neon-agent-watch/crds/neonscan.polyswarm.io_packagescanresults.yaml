@@ -1,0 +1,336 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.16.5
+  name: packagescanresults.neonscan.polyswarm.io
+spec:
+  group: neonscan.polyswarm.io
+  names:
+    categories:
+    - security
+    - neon-agent
+    kind: PackageScanResult
+    listKind: PackageScanResultList
+    plural: packagescanresults
+    shortNames:
+    - psr
+    singular: packagescanresult
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.ecosystem
+      name: Eco
+      type: string
+    - jsonPath: .spec.claimedName
+      name: Package
+      type: string
+    - jsonPath: .spec.claimedVersion
+      name: Version
+      type: string
+    - jsonPath: .status.sourceVerification.verdict
+      name: Verdict
+      type: string
+    - jsonPath: .status.scanRef.recommendation
+      name: Rec
+      type: string
+    - jsonPath: .status.observedPodCount
+      name: Pods
+      type: integer
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              PackageScanResultSpec — runtime-observation-time evidence about the
+              loaded package, populated by `neon-agent observe`. Immutable after
+              initial Create; the status sub-resource carries everything that
+              evolves over the CRD's lifetime.
+            properties:
+              artifactHints:
+                description: |-
+                  ArtifactHints disambiguate which registry artifact row the
+                  identity hash should be compared against. Necessary for pypi's
+                  per-wheel digest publishing and nuget's TFM-keyed assemblies.
+                properties:
+                  abiTag:
+                    type: string
+                  classifier:
+                    type: string
+                  platformTag:
+                    type: string
+                  pythonTag:
+                    type: string
+                  targetFramework:
+                    type: string
+                type: object
+              claimedName:
+                description: |-
+                  ClaimedName is what the loaded package's path/manifest advertised.
+                  e.g. "requests" for a pypi wheel.
+                type: string
+              claimedVersion:
+                description: ClaimedVersion is the version string the loaded package
+                  advertised.
+                type: string
+              detectionMethod:
+                description: |-
+                  DetectionMethod records how the package was identified at runtime.
+                  'filesystem-open'  — eBPF trace_open against the package directory
+                  'execve'           — interpreter/binary exec'd a known package entry
+                  'manifest-parse'   — image-side manifest parse (fallback)
+                enum:
+                - filesystem-open
+                - execve
+                - manifest-parse
+                type: string
+              ecosystem:
+                description: |-
+                  Ecosystem identifies the package registry the claim is against.
+                  One of: pypi, npm, nuget, maven, rubygems, cargo, go.
+                enum:
+                - pypi
+                - npm
+                - nuget
+                - maven
+                - rubygems
+                - cargo
+                - go
+                type: string
+              evidencePath:
+                description: |-
+                  EvidencePath is the in-container path of the identity file the
+                  observer read. **Stays at the package-directory level** — per
+                  spec §"Privacy non-goal": no file paths above this level, no
+                  file contents beyond the identity-file hash.
+                type: string
+              identityFile:
+                description: |-
+                  IdentityFile is the relative path of the file the observer hashed
+                  (e.g. "requests-2.31.0.dist-info/METADATA"). Combined with
+                  IdentityFileSha256 it lets a registry lookup short-circuit the
+                  claim->verdict resolution.
+                type: string
+              identityFileSha256:
+                description: |-
+                  IdentityFileSha256 is the canonical hex sha256 of the identity
+                  file contents.
+                pattern: ^[a-f0-9]{64}$
+                type: string
+              imageDigest:
+                description: |-
+                  ImageDigest is the join-key for cross-reference with ImageScanResult.
+                  **Not** a trust source — verdict is derived from sourceVerification,
+                  not from any image-side SBOM. Carrying it here lets `kubectl` joins
+                  land without extra label plumbing.
+                type: string
+              imageRef:
+                description: |-
+                  ImageRef is the human-readable reference (e.g.
+                  "quay.io/example/ml:latest") for operator log lines + CRD prints.
+                type: string
+            required:
+            - claimedName
+            - claimedVersion
+            - ecosystem
+            type: object
+          status:
+            description: |-
+              PackageScanResultStatus — verdict + scan outcome + observation
+              aggregates. Status fields are summary-only (≤4 KB rule, same as
+              ImageScanResult.status); per-pod identifiers live in the watcher's
+              local DB (runtime_audit_log) and never reach this CRD per spec
+              §Privacy non-goal.
+            properties:
+              conditions:
+                description: |-
+                  Conditions follows the Kubernetes condition convention. The
+                  canonical type here is "SourceVerified" with reason ∈
+                  {RegistryHashMatch, RegistryHashMismatch, NoRegistryMatch,
+                  PrivateRegistry, NoScanBackendConfigured, ScanBackendUnreachable}.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              firstSeenAt:
+                format: date-time
+                type: string
+              lastSeenAt:
+                format: date-time
+                type: string
+              observedGeneration:
+                format: int64
+                type: integer
+              observedNamespaceCount:
+                format: int32
+                type: integer
+              observedPodCount:
+                description: |-
+                  ObservedPodCount counts pods that have loaded this package. The
+                  per-pod list lives in runtime_audit_log; this is just a tally
+                  for `kubectl get` columns + the lite UI summary.
+                format: int32
+                type: integer
+              scanRef:
+                description: |-
+                  ScanRef pointer to the NeonScan package scan, if a scan was
+                  submitted. Nil when scanBackend.mode=none or submission failed
+                  and the row is still buffered in pending_scan_requests.
+                properties:
+                  lastScannedAt:
+                    format: date-time
+                    type: string
+                  purl:
+                    type: string
+                  recommendation:
+                    type: string
+                  riskScore:
+                    type: number
+                  scanID:
+                    format: int64
+                    type: integer
+                type: object
+              sourceVerification:
+                description: SourceVerification is the hash-anchored runtime-trust
+                  verdict.
+                properties:
+                  failureReason:
+                    description: |-
+                      FailureReason is populated when verdict != verified. Mirrors the
+                      SourceVerified condition's Reason for kubectl-only consumers.
+                    type: string
+                  matchedPurl:
+                    description: |-
+                      MatchedPurl is the resolved package URL. For verdict=verified
+                      this is `pkg:<eco>/<claimedName>@<claimedVersion>`. For
+                      verdict=tampered it's the version whose hash actually matches.
+                    type: string
+                  registry:
+                    description: Registry is the URL of the registry consulted for
+                      the verdict.
+                    type: string
+                  registryHashSha256:
+                    description: |-
+                      RegistryHashSha256 is the hex sha256 the registry advertised for
+                      the claimed (or matched) version. Equal to identityFileSha256 on
+                      verified rows; different on tampered.
+                    pattern: ^[a-f0-9]{64}$
+                    type: string
+                  registryHashSource:
+                    description: |-
+                      RegistryHashSource pinpoints which row inside the registry's
+                      response the verdict references (e.g. PyPI's wheel-tag row).
+                    type: string
+                  verdict:
+                    description: |-
+                      Verdict gates how the runtime SBOM treats this row.
+
+                      verified    — identity hash matches the registry's claim for
+                                    claimedName@claimedVersion. PackageScanResult is
+                                    *not* emitted to a CRD in this case unless the
+                                    scan recommendation crosses warning+; the row
+                                    lives in runtime_packages only.
+                      tampered    — identity hash matches a *different* version on the
+                                    same registry; MatchedPurl points at it. Forced to
+                                    severity ≥ warning regardless of scan outcome.
+                      unknown     — identity hash matches no version on the registry.
+                                    Critical: we have no way to verify the package's
+                                    provenance.
+                      private     — Path didn't match any known public registry; the
+                                    operator's privateRegistries[] allowlist will be
+                                    consulted before classification.
+                    enum:
+                    - verified
+                    - tampered
+                    - unknown
+                    - private
+                    type: string
+                  verifiedAt:
+                    description: VerifiedAt records when the registry comparison ran.
+                    format: date-time
+                    type: string
+                required:
+                - verdict
+                type: object
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

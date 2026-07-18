@@ -1,0 +1,351 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "neon-agent-watch.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "neon-agent-watch.watcherLabels" . | nindent 4 }}
+spec:
+  # Replicas > 1 is only safe with state.backend=postgres + leader
+  # election enabled (otherwise two pods race the same SQLite PVC).
+  replicas: {{ .Values.replicas | default 1 }}
+  strategy:
+    # Recreate is correct for SQLite (RWO PVC); for Postgres the
+    # leader-elected setup tolerates RollingUpdate. The chart picks
+    # the right one based on state.backend.
+    {{- if eq .Values.state.backend "postgres" }}
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+    {{- else }}
+    type: Recreate         # SQLite single-writer; PVC is RWO; no overlap
+    {{- end }}
+  selector:
+    matchLabels:
+      {{- include "neon-agent-watch.watcherSelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "neon-agent-watch.watcherSelectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        # Force restart on values changes that affect runtime config but
+        # don't change the Deployment shape (e.g., flipping rescanInterval).
+        checksum/values: {{ .Values | toYaml | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "neon-agent-watch.serviceAccountName" . }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: watch
+          image: {{ include "neon-agent-watch.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- $ig := and .Values.runtimeObservation.enabled .Values.runtimeObservation.inspektorGadget.enabled -}}
+          {{- if or .Values.securityContext $ig }}
+          securityContext:
+            {{- if $ig }}
+            # Phase-2 (IG enabled): override the default `capabilities`
+            # block from values.securityContext so we can ADD the caps
+            # the IGProducer needs to read identity files via
+            # /host/proc/<pid>/root/<path> on the host's procfs. The
+            # kernel only follows that symlink when the reader has
+            # CAP_SYS_PTRACE (or matching uid); DAC_READ_SEARCH lets
+            # us traverse rootfs paths the container's UID 65532
+            # doesn't own. Without these, every identity-hash read
+            # fails and the runtime-SBOM never gets a content
+            # fingerprint — source verification falls back to
+            # (eco,name,version) only and tampering goes undetected.
+            #
+            # Non-capabilities fields (allowPrivilegeEscalation,
+            # readOnlyRootFilesystem, runAsNonRoot, seccompProfile,
+            # …) round-trip through `omit` so chart consumers can
+            # still override them via values.securityContext without
+            # losing the IG-required caps.
+            {{- $rest := omit (.Values.securityContext | default dict) "capabilities" }}
+            {{- with $rest }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+            capabilities:
+              drop: ["ALL"]
+              add: ["SYS_PTRACE", "DAC_READ_SEARCH"]
+            {{- else }}
+            {{- toYaml .Values.securityContext | nindent 12 }}
+            {{- end }}
+          {{- end }}
+          args:
+            - watch
+            - --metrics-addr=:9090
+            - --state-dsn={{ include "neon-agent-watch.stateDsnFlag" . }}
+            {{- /* Leader election: auto-on when replicas > 1 AND the
+                   state backend is shared (postgres). SQLite-backed
+                   installs can't share state across replicas so the
+                   lease achieves nothing — set leaderElect.enabled
+                   to true explicitly to force on. */ -}}
+            {{- $leaderAuto := and (eq .Values.state.backend "postgres") (gt (.Values.replicas | default 1 | int) 1) }}
+            {{- $leaderExplicit := false }}
+            {{- if .Values.leaderElect }}
+              {{- if hasKey .Values.leaderElect "enabled" }}
+                {{- if not (kindIs "invalid" .Values.leaderElect.enabled) }}
+                  {{- $leaderExplicit = .Values.leaderElect.enabled }}
+                {{- else }}
+                  {{- $leaderExplicit = $leaderAuto }}
+                {{- end }}
+              {{- else }}
+                {{- $leaderExplicit = $leaderAuto }}
+              {{- end }}
+            {{- else }}
+              {{- $leaderExplicit = $leaderAuto }}
+            {{- end }}
+            {{- if $leaderExplicit }}
+            - --leader-elect
+            - --leader-elect-lease-name={{ default (printf "%s-watcher" (include "neon-agent-watch.fullname" .)) (and .Values.leaderElect .Values.leaderElect.leaseName) }}
+            {{- end }}
+            {{- if eq .Values.state.backend "postgres" }}
+            - --state-postgres-max-conns={{ .Values.state.postgres.maxConns | default 10 }}
+            {{- with .Values.state.postgres.schema }}
+            - --state-postgres-schema={{ . }}
+            {{- end }}
+            {{- end }}
+            - --retention={{ .Values.state.retention | default "14d" }}
+            {{- if hasKey .Values.state "reattachOrphans" }}
+            - --reattach-orphans={{ .Values.state.reattachOrphans }}
+            {{- end }}
+            {{- with .Values.state.staleScanTimeout }}
+            - --stale-scan-timeout={{ . }}
+            {{- end }}
+            {{- with .Values.state.staleSweepInterval }}
+            - --stale-sweep-interval={{ . }}
+            {{- end }}
+            {{- with .Values.state.rescanFailedInterval }}
+            - --rescan-failed-interval={{ . }}
+            {{- end }}
+            {{- with .Values.state.rescanUnresolvableInterval }}
+            - --rescan-unresolvable-interval={{ . }}
+            {{- end }}
+            {{- with .Values.state.rescanSweepInterval }}
+            - --rescan-sweep-interval={{ . }}
+            {{- end }}
+            - --reconcile-interval={{ .Values.reconcileInterval | default "1m" }}
+            - --rescan-interval={{ .Values.rescanInterval | default "24h" }}
+            - --rescan-jitter={{ .Values.rescanJitter | default "15m" }}
+            - --scan-workers={{ .Values.scanWorkers | default 4 }}
+            - --type={{ .Values.scanType | default "quick" }}
+            {{- with .Values.community }}
+            - --community={{ . }}
+            {{- end }}
+            {{- if .Values.namespaces.include }}
+            - --namespace={{ join "," .Values.namespaces.include }}
+            {{- end }}
+            {{- with .Values.labelSelector }}
+            - --label-selector={{ . }}
+            {{- end }}
+            {{- if .Values.enablePrivateRegistries }}
+            - --enable-private-registries
+            {{- end }}
+            {{- if .Values.allowPushFallback }}
+            - --allow-push-fallback
+            {{- end }}
+            {{- range .Values.registryAllowlist }}
+            - --registry-allowlist={{ . }}
+            {{- end }}
+            {{- with .Values.scanMode }}
+            # public (default) | all | allowlisted. See cmd/watch.go
+            # docstring on wScanMode for the gating semantics.
+            - --scan-mode={{ . }}
+            {{- end }}
+            {{- if and .Values.ui.enabled (eq (.Values.ui.mode | default "in-process") "in-process") }}
+            # Lite UI in-process mode: serve the SPA + REST surface on
+            # the same pod that runs the reconciler. Single Deployment,
+            # single shared informer cache. Sidecar mode renders a
+            # separate Deployment in deployment-ui.yaml and the
+            # watcher pod stays reconciler-only.
+            - --ui-listen={{ .Values.ui.listen | default ":8090" }}
+            {{- with .Values.clusterId }}
+            - --ui-cluster-id={{ . }}
+            {{- end }}
+            {{- with .Values.ui.saasUrl }}
+            - --ui-saas-url={{ . }}
+            {{- end }}
+            {{- if .Values.ui.basicAuth.enabled }}
+            - --ui-basic-auth-user={{ .Values.ui.basicAuth.value.user | default "admin" }}
+            - --ui-basic-auth-password-file=/etc/neon-agent/ui/basic-auth-password
+            {{- end }}
+            {{- if .Values.runtimeObservation.enabled }}
+            - --ui-runtime-enabled
+            {{- end }}
+            {{- end }}
+            {{- if .Values.runtimeObservation.enabled }}
+            # Phase-2 runtime-observation pipeline — Ingest + Drain +
+            # CRD reconciler. Per neonscan/specs/neon-agent/06-runtime-
+            # observability.md. Gated on the same value that controls
+            # the UI's Runtime nav + the phase-2 RBAC verbs so the
+            # operator flips one switch.
+            - --runtime-observation
+            {{- with .Values.runtimeObservation.drainInterval }}
+            - --runtime-drain-interval={{ . }}
+            {{- end }}
+            {{- with .Values.runtimeObservation.reconcileInterval }}
+            - --runtime-reconcile-interval={{ . }}
+            {{- end }}
+            {{- with .Values.runtimeObservation.eventBufferSize }}
+            - --runtime-event-buffer-size={{ . }}
+            {{- end }}
+            {{- with .Values.runtimeObservation.scanBackoff.initial }}
+            - --runtime-scan-backoff-initial={{ . }}
+            {{- end }}
+            {{- with .Values.runtimeObservation.scanBackoff.max }}
+            - --runtime-scan-backoff-max={{ . }}
+            {{- end }}
+            {{- with .Values.runtimeObservation.producer }}
+            # P2-12 Tier B — producer selects which upstream feeds the
+            # ObservedPackage event channel: none | fixture | ig.
+            - --runtime-producer={{ . }}
+            {{- end }}
+            {{- with .Values.runtimeObservation.scanBackend.mode }}
+            # scanBackend.mode — saas | in-cluster | none (spec
+            # 06-runtime-observability.md §"NeonScan API is fungible").
+            - --runtime-scan-mode={{ . }}
+            {{- end }}
+            {{- with .Values.runtimeObservation.scanBackend.bufferCap }}
+            - --runtime-buffer-cap={{ . }}
+            {{- end }}
+            {{- end }}
+          env:
+            # Downward-API: POD_NAMESPACE is read by IGProducer (Trace
+            # CR namespace) and the leader-elect Lease default;
+            # POD_NAME identifies this replica in the Lease's holder
+            # identity so `kubectl get lease` shows who's leading.
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POLYSWARM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "neon-agent-watch.apiKeySecretName" . }}
+                  key: POLYSWARM_API_KEY
+            {{- with .Values.apiUrl }}
+            - name: POLYSWARM_API_URI
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.clusterId }}
+            - name: NEON_AGENT_CLUSTER_ID
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if eq .Values.state.backend "postgres" }}
+            - name: STATE_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "neon-agent-watch.stateDsnSecretName" . }}
+                  key: dsn
+            {{- end }}
+          ports:
+            - name: metrics
+              containerPort: 9090
+              protocol: TCP
+            {{- if and .Values.ui.enabled (eq (.Values.ui.mode | default "in-process") "in-process") }}
+            - name: ui
+              containerPort: {{ trimPrefix ":" (.Values.ui.listen | default ":8090") | atoi }}
+              protocol: TCP
+            {{- end }}
+          volumeMounts:
+            {{- if and (eq .Values.state.backend "sqlite") .Values.persistence.enabled }}
+            - name: state
+              mountPath: {{ dir .Values.state.sqlite.path | quote }}
+            {{- else if eq .Values.state.backend "sqlite" }}
+            # state.backend=sqlite + persistence.enabled=false → emptyDir,
+            # warn-and-run mode (see 02-watcher.md §Persistence).
+            - name: state-ephemeral
+              mountPath: {{ dir .Values.state.sqlite.path | quote }}
+            {{- end }}
+            {{- if and .Values.ui.enabled (eq (.Values.ui.mode | default "in-process") "in-process") .Values.ui.basicAuth.enabled }}
+            - name: ui-basic-auth
+              mountPath: /etc/neon-agent/ui
+              readOnly: true
+            {{- end }}
+            {{- if and .Values.runtimeObservation.enabled .Values.runtimeObservation.inspektorGadget.enabled }}
+            # P2-12 Tier B — /host/proc is the spec §"Host-side
+            # identity-file read" surface. The IGProducer joins each
+            # trace_open event's pid to a per-container rootfs view via
+            # /host/proc/<pid>/root/<path>, reads the file once, and
+            # sha256s it. Read-only is sufficient.
+            - name: host-proc
+              mountPath: /host/proc
+              readOnly: true
+              mountPropagation: HostToContainer
+            {{- end }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          # Liveness: process up. Readiness: informer cache synced
+          # against the apiserver (the watcher exposes /healthz on the
+          # metrics port; deeper /readyz lands with Stage E).
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: metrics
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+      volumes:
+        {{- if and (eq .Values.state.backend "sqlite") .Values.persistence.enabled }}
+        - name: state
+          persistentVolumeClaim:
+            claimName: {{ include "neon-agent-watch.fullname" . }}-state
+        {{- else if eq .Values.state.backend "sqlite" }}
+        - name: state-ephemeral
+          emptyDir: {}
+        {{- end }}
+        {{- if and .Values.runtimeObservation.enabled .Values.runtimeObservation.inspektorGadget.enabled }}
+        - name: host-proc
+          hostPath:
+            path: /proc
+            type: Directory
+        {{- end }}
+        {{- if and .Values.ui.enabled (eq (.Values.ui.mode | default "in-process") "in-process") .Values.ui.basicAuth.enabled }}
+        - name: ui-basic-auth
+          secret:
+            secretName: {{ if .Values.ui.basicAuth.existingSecret -}}
+              {{ .Values.ui.basicAuth.existingSecret }}
+            {{- else -}}
+              {{ include "neon-agent-watch.fullname" . }}-ui-basic-auth
+            {{- end }}
+            items:
+              - key: password
+                path: basic-auth-password
+        {{- end }}

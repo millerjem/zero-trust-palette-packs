@@ -1,0 +1,175 @@
+{{- /*
+Inspektor Gadget DaemonSet — P2-12 of neonscan/specs/neon-agent/06-runtime-observability.md.
+
+The eBPF producer that feeds trace_open / trace_exec events into the
+watcher's runtimeobs ingest plane. Privileged + host-mounted; opt-in
+per spec §"What runs in the bundle". The watcher subscribes to IG's
+in-cluster gadget API; this template owns *the producer*, not the
+consumer (the consumer ships with the watcher binary).
+
+Gating: rendered iff both
+  runtimeObservation.enabled                = true
+  runtimeObservation.inspektorGadget.enabled = true
+so the rest of phase-2 (CRDs, lite UI, store API) can land on a
+cluster without forcing the privileged DaemonSet.
+
+Mount surface mirrors the canonical IG install
+(https://www.inspektor-gadget.io/docs/latest/devel/install-distro):
+
+  /sys/kernel/debug   debugfs       trace_*: kprobes / tracepoints
+  /sys/fs/bpf         bpf fs        pinned program/map storage
+  /sys/fs/cgroup      cgroup fs     container-ID enrichment
+  /run               (host)         containerd / cri socket lookup
+  /var/run           (host)         alt containerd socket on some distros
+  /host/proc          host proc     /proc/<pid>/{root,ns,...} reads
+  /lib/modules        kernel hdrs   only used by non-CO-RE fallback paths
+
+e2k's neon profile (charts/client/e2k/cluster.py --ebpf) pre-mounts
+/sys/kernel/debug, /sys/fs/bpf, /sys/fs/cgroup, /lib/modules into the
+k3d node container so this DS works against k3d-neonscan@sandodev
+out of the box.
+*/}}
+{{- if and .Values.runtimeObservation.enabled .Values.runtimeObservation.inspektorGadget.enabled -}}
+{{- $ig := .Values.runtimeObservation.inspektorGadget -}}
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ include "neon-agent-watch.fullname" . }}-gadget
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "neon-agent-watch.igLabels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "neon-agent-watch.igSelectorLabels" . | nindent 6 }}
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        {{- include "neon-agent-watch.igLabels" . | nindent 8 }}
+        {{- with $ig.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with $ig.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "neon-agent-watch.igServiceAccountName" . }}
+      hostPID: {{ $ig.hostPID }}
+      hostNetwork: false
+      {{- with $ig.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $ig.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      terminationGracePeriodSeconds: 10
+      containers:
+        - name: gadget
+          image: {{ $ig.image | quote }}
+          imagePullPolicy: {{ $ig.imagePullPolicy | default "IfNotPresent" }}
+          # IG's DaemonSet binary. `-serve` starts the gadgettracermanager
+          # gRPC service that the watcher (consumer) dials; `-controller`
+          # enables the gadget.kinvolk.io CRD reconciler so neon-agent can
+          # request trace_open / trace_exec via Trace objects rather than
+          # an in-cluster Go client (keeps the watcher binary IG-version
+          # agnostic).
+          #
+          # `hook-mode` and `fallback-pod-informer` (formerly CLI flags)
+          # are now ConfigMap-driven in IG v0.40+ — see the sibling
+          # ConfigMap rendered by inspektor-gadget-config.yaml.
+          command:
+            - /bin/gadgettracermanager
+          args:
+            - -serve
+            - -controller
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: GADGET_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: GADGET_POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: GADGET_IMAGE
+              value: {{ $ig.image | quote }}
+            - name: GADGET_NAMESPACE
+              value: {{ .Release.Namespace | quote }}
+            - name: HOST_ROOT
+              value: /host
+          securityContext:
+            {{- if $ig.privileged }}
+            privileged: true
+            {{- else if $ig.capabilities }}
+            capabilities:
+              {{- toYaml $ig.capabilities | nindent 14 }}
+            {{- end }}
+          resources:
+            {{- toYaml $ig.resources | nindent 12 }}
+          volumeMounts:
+            - name: host
+              mountPath: /host
+              mountPropagation: HostToContainer
+            - name: run
+              mountPath: /run
+              mountPropagation: HostToContainer
+            - name: var-run
+              mountPath: /var/run
+              mountPropagation: HostToContainer
+            - name: cgroup
+              mountPath: /sys/fs/cgroup
+            - name: bpffs
+              mountPath: /sys/fs/bpf
+            - name: debugfs
+              mountPath: /sys/kernel/debug
+            - name: modules
+              mountPath: /lib/modules
+              readOnly: true
+            # /etc/ig/config.yaml — non-env-var config surface for
+            # IG v0.40+ tunables (hook-mode, fallback-pod-informer,
+            # events-buffer-length, containerd-socketpath). Backed by
+            # the ConfigMap rendered alongside this DS.
+            - name: config
+              mountPath: /etc/ig
+              readOnly: true
+      volumes:
+        # Host root for /proc/<pid>/{root,ns,...} reads used by the
+        # host-side identity-file hash (spec §"Host-side identity-file
+        # read"). HostToContainer propagation so mounts that appear on
+        # the host (e.g. a new container's overlayfs) are visible.
+        - name: host
+          hostPath:
+            path: /
+        - name: run
+          hostPath:
+            path: /run
+        - name: var-run
+          hostPath:
+            path: /var/run
+        - name: cgroup
+          hostPath:
+            path: /sys/fs/cgroup
+        - name: bpffs
+          hostPath:
+            path: /sys/fs/bpf
+        - name: debugfs
+          hostPath:
+            path: /sys/kernel/debug
+        - name: modules
+          hostPath:
+            path: /lib/modules
+        - name: config
+          configMap:
+            name: {{ include "neon-agent-watch.fullname" . }}-gadget-config
+{{- end }}

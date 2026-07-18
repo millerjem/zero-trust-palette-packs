@@ -1,0 +1,437 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.16.5
+  name: imagescanresults.neonscan.polyswarm.io
+spec:
+  group: neonscan.polyswarm.io
+  names:
+    categories:
+    - security
+    - neon-agent
+    kind: ImageScanResult
+    listKind: ImageScanResultList
+    plural: imagescanresults
+    shortNames:
+    - isr
+    singular: imagescanresult
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.imageRef
+      name: Image
+      type: string
+    - jsonPath: .status.riskScore
+      name: Risk
+      type: number
+    - jsonPath: .status.recommendation
+      name: Recommendation
+      type: string
+    - jsonPath: .status.hasMalware
+      name: Malware
+      type: boolean
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: ImageScanResultSpec is the user-editable / watcher-written
+              submission shape.
+            properties:
+              imageDigest:
+                description: |-
+                  ImageDigest is the resolved sha256 manifest digest as reported by
+                  the kubelet's ContainerStatus.ImageID.
+                pattern: ^sha256:[a-fA-F0-9]{64}$
+                type: string
+              imageRef:
+                description: |-
+                  ImageRef is the canonical pull string of the image (e.g.
+                  "docker.io/library/nginx:1.27").
+                minLength: 1
+                type: string
+              lastScanRequestedAt:
+                description: |-
+                  LastScanRequestedAt is when the watcher last (re)submitted this
+                  image for scanning to the NeonScan API.
+                format: date-time
+                type: string
+              registryHost:
+                description: |-
+                  RegistryHost is the hostname of the source registry. Used by the
+                  SkippedImage path and for credential resolution.
+                type: string
+              requestedScanType:
+                default: quick
+                description: RequestedScanType selects scan depth at submission time.
+                enum:
+                - quick
+                - deep
+                - full
+                type: string
+              rescanPolicy:
+                description: |-
+                  RescanPolicy lets per-image overrides supersede the cluster-level
+                  ClusterScanPolicy for this row. Empty means inherit cluster policy.
+                properties:
+                  intervalHours:
+                    description: |-
+                      IntervalHours triggers a re-scan when the last terminal scan is
+                      older than this. Empty inherits ClusterScanPolicy.cadence.rescanInterval.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  jitterMinutes:
+                    description: |-
+                      JitterMinutes is a randomized lag added to IntervalHours to avoid
+                      thundering herds on cluster-wide rescan sweeps.
+                    format: int32
+                    minimum: 0
+                    type: integer
+                type: object
+              scanKind:
+                default: container
+                description: |-
+                  ScanKind partitions records by what was scanned. v1alpha1 is
+                  container-only; package and lockfile join later phases.
+                enum:
+                - container
+                - package
+                - lockfile
+                type: string
+            required:
+            - imageDigest
+            - imageRef
+            type: object
+          status:
+            description: |-
+              ImageScanResultStatus is the watcher-written verdict. Summary-only.
+              Per-finding detail lives in NeonScan and is fetched at render time.
+            properties:
+              conditions:
+                description: |-
+                  Conditions follow the Kubernetes condition convention (ScanComplete,
+                  PolicyCompliant, etc.).
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              hasMalware:
+                description: HasMalware is the hard-stop boolean.
+                type: boolean
+              lastScannedAt:
+                description: LastScannedAt is when the scan reached terminal status.
+                format: date-time
+                type: string
+              observedGeneration:
+                description: |-
+                  ObservedGeneration mirrors metadata.generation as last reconciled
+                  by the watcher.
+                format: int64
+                type: integer
+              phase:
+                description: Phase reflects the lifecycle state.
+                enum:
+                - Pending
+                - Scanning
+                - Complete
+                - Failed
+                - Stale
+                - Unresolvable
+                type: string
+              policy:
+                description: |-
+                  Policy records which rubric produced this RiskScore (spec 12).
+                  In v1alpha1 watchers may stub Name="neon-scan-default", VersionID=0
+                  until container-scan policy plumbing lands in NeonScan.
+                properties:
+                  appliedAt:
+                    description: AppliedAt is when the policy was bound to this scan.
+                    format: date-time
+                    type: string
+                  name:
+                    description: |-
+                      Name is the human-identifiable rubric name. Defaults to
+                      "neon-scan-default" until a team-scoped policy overrides.
+                    minLength: 1
+                    type: string
+                  teamScoped:
+                    description: TeamScoped is true when a team-specific policy overrode
+                      the default.
+                    type: boolean
+                  versionId:
+                    description: |-
+                      VersionID is the immutable version FK into neonscan.scan_policies.id.
+                      0 in v1alpha1 stubs while container-scan policy plumbing is being
+                      landed in NeonScan; non-zero once the API exposes it.
+                    format: int64
+                    type: integer
+                required:
+                - name
+                type: object
+              recommendation:
+                description: Recommendation is the categorical verdict.
+                enum:
+                - safe
+                - caution
+                - warning
+                - danger
+                type: string
+              riskScore:
+                description: |-
+                  RiskScore is the single-number verdict (0.0–1.0). The scoring rubric
+                  is identified by Policy below.
+                maximum: 1
+                minimum: 0
+                type: number
+              runtimeManifest:
+                description: |-
+                  RuntimeManifest is the small operator-visible header for the
+                  install-root manifest the agent built (or, in the future, the
+                  neonscan detonation worker emitted) for this image. The bulk
+                  data lives in the agent's state DB (runtime_install_roots);
+                  this field exists so `kubectl describe isr` shows that a
+                  manifest exists and roughly when it was built. Per spec
+                  07-runtime-manifest.md.
+                properties:
+                  builtAt:
+                    description: |-
+                      BuiltAt is when the manifest was produced (walker completion
+                      time for agent-walk; detonation collector wallclock for
+                      detonation).
+                    format: date-time
+                    type: string
+                  distributionCount:
+                    description: |-
+                      DistributionCount is the number of unique (ecosystem, name,
+                      version) tuples the walker / detonation emitted.
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  installRootCount:
+                    description: |-
+                      InstallRootCount is the number of distinct install-root
+                      prefixes — always >= DistributionCount, often much larger
+                      for npm (one root per nested node_modules copy).
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  lastError:
+                    description: |-
+                      LastError is the failure reason when Status="failed". Empty
+                      otherwise. Bounded to 256 chars to stay within CRD soft caps.
+                    maxLength: 256
+                    type: string
+                  schemaVersion:
+                    description: |-
+                      SchemaVersion of the manifest's row format. Bumps reserved
+                      for breaking changes; older agents reading a newer
+                      schemaVersion treat the manifest as absent (regex fallback).
+                    format: int32
+                    type: integer
+                  source:
+                    description: |-
+                      Source: "agent-walk" | "detonation". Default "agent-walk"
+                      for v1. Resolver treats both identically.
+                    enum:
+                    - agent-walk
+                    - detonation
+                    type: string
+                  status:
+                    description: |-
+                      Status of the build:
+                        - "walking" — agent walker in flight; producer is using
+                          regex fallback until it lands. Transient state, generally
+                          not patched onto the CRD.
+                        - "complete" — manifest persisted, resolver fast-path live.
+                        - "failed" — walker errored. LastError carries the reason;
+                          the agent retries on the next eBPF event for this digest
+                          after backoff.
+                    enum:
+                    - walking
+                    - complete
+                    - failed
+                    type: string
+                required:
+                - builtAt
+                - distributionCount
+                - installRootCount
+                - schemaVersion
+                - source
+                - status
+                type: object
+              scanDurationSeconds:
+                description: ScanDurationSeconds is wall-clock time from submit to
+                  terminal.
+                format: int32
+                type: integer
+              scanID:
+                description: |-
+                  ScanID is NeonScan's API-side scan id. 0 until the watcher has
+                  successfully POSTed the scan submission.
+                format: int64
+                type: integer
+              severityCounts:
+                description: |-
+                  SeverityCounts buckets findings by severity. Per-finding detail
+                  (file paths, polyscores, malware family) lives in NeonScan and is
+                  fetched on demand by the lite UI / SaaS.
+                properties:
+                  critical:
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  high:
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  info:
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  low:
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  medium:
+                    format: int32
+                    minimum: 0
+                    type: integer
+                type: object
+              source:
+                description: Source is the resolved upstream repository + commit.
+                properties:
+                  commitSha:
+                    description: CommitSHA is the resolved upstream commit (40-hex
+                      git sha).
+                    pattern: ^[a-fA-F0-9]{40}$
+                    type: string
+                  mappingConfidence:
+                    description: MappingConfidence reflects how confident the resolver
+                      is (0.0–1.0).
+                    maximum: 1
+                    minimum: 0
+                    type: number
+                  repoUrl:
+                    description: RepoURL is the resolved upstream source repository
+                      URL.
+                    type: string
+                type: object
+              summary:
+                description: Summary is a short human-readable verdict line. ≤256
+                  chars.
+                maxLength: 256
+                type: string
+              supplyChain:
+                description: SupplyChain is the sw-ranger-ai-derived score block.
+                properties:
+                  codeRiskScore:
+                    description: CodeRiskScore reflects code-side findings.
+                    maximum: 1
+                    minimum: 0
+                    type: number
+                  contributorRiskScore:
+                    description: |-
+                      ContributorRiskScore reflects committer / maintainer findings,
+                      averaged across contributors.
+                    maximum: 1
+                    minimum: 0
+                    type: number
+                  contributorRiskScoreMax:
+                    description: ContributorRiskScoreMax is the worst single contributor
+                      score.
+                    maximum: 1
+                    minimum: 0
+                    type: number
+                  riskScore:
+                    description: RiskScore (0.0–1.0) is the composite SSA/RA-driven
+                      score.
+                    maximum: 1
+                    minimum: 0
+                    type: number
+                type: object
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
