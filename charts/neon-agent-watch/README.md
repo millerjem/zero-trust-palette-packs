@@ -99,7 +99,7 @@ package page. After that point, no auth required for `docker pull`.
 helm repo add neon-agent https://polyswarm.github.io/neon-agent-chart   # (when published)
 helm install neon-agent neon-agent/neon-agent-watch \
   --namespace neon-agent --create-namespace \
-  --set image.tag=v0.3.1 \
+  --set image.tag=v0.3.2 \
   --set apiKey.value=$POLYSWARM_API_KEY \
   --set clusterId=acme-prod-east
 ```
@@ -109,7 +109,7 @@ applying:
 
 ```bash
 helm template my-release ./chart/neon-agent-watch \
-  --set image.tag=v0.3.1 \
+  --set image.tag=v0.3.2 \
   --set apiKey.value=$POLYSWARM_API_KEY \
   --set clusterId=acme-prod-east \
   | less

@@ -9,15 +9,15 @@
     "upstreamTag": "v0.3.2",
     "upstreamCommit": "b16383001a8d4300b1ee3f9174669a4f346a20bc",
     "upstreamChart": "neon-agent-watch",
-    "upstreamChartVersion": "0.3.1",
-    "upstreamAppVersion": "0.3.1",
+    "upstreamChartVersion": "0.3.2",
+    "upstreamAppVersion": "0.3.2",
     "spectrocloud.com/category": "security",
     "spectrocloud.com/displayName": "NeonScan Watcher",
     "spectrocloud.com/upstream": "https://github.com/polyswarm/neon-agent-chart"
   },
   "category": "security",
   "charts": [
-    "charts/neon-agent-watch-0.3.1.tgz"
+    "charts/neon-agent-watch-0.3.2.tgz"
   ],
   "cloudTypes": [
     "all"
@@ -27,7 +27,7 @@
   "kubeVersion": ">=1.28.0-0",
   "layer": "addon",
   "name": "neon-agent-watch",
-  "version": "0.3.6",
+  "version": "0.3.7",
   "constraints": {
     "dependencies": [
       {

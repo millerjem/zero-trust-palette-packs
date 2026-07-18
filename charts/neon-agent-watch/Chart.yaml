@@ -10,8 +10,8 @@ description: |
   (canonical source; this README + values.yaml are the operator-facing
   surface).
 type: application
-version: 0.3.1
-appVersion: 0.3.1
+version: 0.3.2
+appVersion: 0.3.2
 
 # Minimum Kubernetes version validated for this chart. The CRDs use
 # apiextensions.k8s.io/v1, status subresource, and structural OpenAPI

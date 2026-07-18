@@ -61,7 +61,7 @@ sh scripts/build-spectro-pack.sh neon-agent-watch
 ```
 
 The build packages `charts/neon-agent-watch/` and bundles the archive into
-`dist/spectro-packs/neon-agent-watch-0.3.6.tar.gzip`.
+`dist/spectro-packs/neon-agent-watch-0.3.7.tar.gzip`.
 
 ## Logo
 
